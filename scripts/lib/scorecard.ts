@@ -53,6 +53,15 @@ export interface ReleasePolicy {
   requiredSteps: readonly string[];
   /** Criteria a scorecard must contain unchanged (id, dimension and wording); scores come from the file. */
   requiredCriteria?: readonly RequiredCriterion[];
+  /** Minimum qualitative score. A scorecard may raise it, never lower it. */
+  qualitativeFloor?: number;
+}
+
+/** The floor that applies: the policy minimum, raised (never lowered) by the scorecard. Default 3. */
+export function effectiveFloor(policy: ReleasePolicy, inputFloor: unknown): number {
+  const fromInput = typeof inputFloor === "number" && Number.isInteger(inputFloor) ? inputFloor : undefined;
+  const policyFloor = policy.qualitativeFloor ?? 1;
+  return Math.max(policyFloor, fromInput ?? Math.max(policyFloor, 3));
 }
 
 export interface ScorecardReport {
@@ -108,6 +117,15 @@ export function validateScorecardInput(value: unknown, known: readonly string[],
     const f = value.qualitativeFloor;
     if (typeof f !== "number" || !Number.isInteger(f) || f < 1 || f > 5)
       errors.push("qualitativeFloor must be an integer 1-5");
+  }
+  if (
+    policy.qualitativeFloor !== undefined &&
+    typeof value.qualitativeFloor === "number" &&
+    value.qualitativeFloor < policy.qualitativeFloor
+  ) {
+    errors.push(
+      `qualitativeFloor ${value.qualitativeFloor} is below the release policy minimum ${policy.qualitativeFloor}; the scorecard cannot lower it`,
+    );
   }
   if (!Array.isArray(value.qualitative)) errors.push("qualitative must be a list");
   else {
@@ -171,7 +189,7 @@ export function buildScorecard(
   const qualitative = Array.isArray(input.qualitative)
     ? (input.qualitative.filter(isObject) as unknown as QualitativeItem[])
     : [];
-  const floor = typeof input.qualitativeFloor === "number" ? input.qualitativeFloor : 3;
+  const floor = effectiveFloor(policy, input.qualitativeFloor);
   const evidenceErrors = gate.run ? [] : gate.errors.length ? gate.errors : ["no gate evidence"];
   const steps = gate.run?.steps ?? [];
   const objectiveVerdict: Verdict | "INVALID" = gate.run

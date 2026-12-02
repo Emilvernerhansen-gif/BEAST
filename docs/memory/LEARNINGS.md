@@ -68,3 +68,16 @@ the fixture helper also kills the child on `exit`, SIGINT and SIGTERM.
 `PUPPETEER_EXECUTABLE_PATH` and `CHROME_PATH` point at `/usr/bin/google-chrome`, a wrapper
 that adds `--no-sandbox` for root around `/opt/pw-browsers/chromium`. Tools that honour
 those variables silently use it; gate steps now name their browser explicitly.
+
+## L-13 · 2026-12-02 · Mutating a tracked file after a run makes its evidence stale
+While writing the F1 test, editing the scorecard after the green run changed the input
+digest, so the old code rejected the report for the wrong reason and the test passed on
+the defective code. Inputs (including assessments) must be in place before the run.
+
+## L-14 · 2026-12-02 · Register `exit` listeners at spawn time
+A two-process test hung because a fast child exited before its `exit` listener was
+attached. Create the exit promise when spawning.
+
+## L-15 · 2026-12-02 · A retry loop with `continue` can skip its own deadline
+The first F2 fix looped without pause or deadline when a dead owner's lock sat behind a
+stuck break mutex. Unit-tested now: the wait stays bounded.

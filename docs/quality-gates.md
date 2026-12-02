@@ -12,7 +12,7 @@ judgement is part of the gate.
 | `typecheck` | TypeScript 7.0.2 strict | Type error |
 | `unit` | Vitest 5.1.0 + V8 coverage | Failing test or coverage below thresholds in `vitest.config.ts` (lines/functions/statements 85 %, branches 75 %) |
 | `regression` | Vitest, `tests/regression/` | A black-box regression test fails. These drive the real CLIs in isolated git copies and keep the reproduced review findings fixed |
-| `secrets` | Gitleaks 8.30.1 (`scripts/run-gitleaks.sh`) | A secret in the git history, the **raw staged blobs of the Git index** (read with `git cat-file`, so checkout filters cannot hide content; `scripts/lib/index-export.ts`) or the working tree |
+| `secrets` | Gitleaks 8.30.1 (`scripts/run-gitleaks.sh`) | A secret in the git history, the **raw staged blobs of the Git index** (read with `git cat-file`, so checkout filters cannot hide content; each stage exported under its own `stageN/` root with Git paths kept verbatim, never overwriting: `scripts/lib/index-export.ts`) or the working tree |
 | `audit` | `npm audit --audit-level=high` | Known high/critical advisory in dependencies |
 | `design` | Impeccable detector, engine 0.1.24 (`scripts/run-design-check.ts`) | Any anti-pattern finding in the source of `web/public` or in the page rendered by the step's **own** server process at 1280×800 and 390×844, in the pinned Playwright Chromium. The server is stopped on every exit path, including browser failures |
 | `e2e` | Playwright 1.63.0 + axe-core 4.14.0 | Behaviour test fails, any WCAG 2.0/2.1/2.2 A/AA axe violation, missing ASVS headers, console errors, on desktop and mobile viewports |
@@ -45,7 +45,16 @@ Runs are **immutable** (`scripts/lib/run-store.ts`):
   every older run **superseded**: it can no longer record steps or publish a report.
 - Starting a run, recording a step and sealing/publishing happen under an exclusive
   lock file (`reports/gate/.lock`), so the "is this run current?" check and the write
-  cannot interleave with another gate process.
+  cannot interleave with another gate process. The lock is owned by a process (pid,
+  host, random token), created atomically with its content, and **never broken because
+  of its age**: a slow owner keeps it while it is alive. Only the lock of an owner that
+  provably no longer exists (same host, pid gone) is cleared, by one breaker at a time
+  under `reports/gate/.lock.break`. A waiter that cannot get the lock times out with the
+  owner's pid instead of breaking it.
+- Starting a run first withdraws the published report, then registers the new run.
+  Readers (`--summarize`, scorecard) accept the snapshot only if it is the **sealed
+  result of the current run** (`reports/gate/current-run`) with identical content, so a
+  report that survived an interrupted start is rejected.
 
 ## Exit status contract
 

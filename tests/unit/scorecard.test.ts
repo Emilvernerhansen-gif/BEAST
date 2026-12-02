@@ -226,3 +226,29 @@ describe("release policy: mandatory qualitative criteria", () => {
     expect(validateScorecardInput(raw, GATE_IDS, policyFor("foundation").policy)).toEqual([]);
   });
 });
+
+describe("release policy: minimum score", () => {
+  const FLOORED: ReleasePolicy = {
+    requiredSteps: ["unit"],
+    requiredCriteria: [{ id: "Q1", dimension: "design", criterion: "Looks considered" }],
+    qualitativeFloor: 3,
+  };
+  it("a scorecard cannot lower the policy minimum", async () => {
+    const { effectiveFloor } = await import("../../scripts/lib/scorecard.ts");
+    expect(effectiveFloor(FLOORED, 1)).toBe(3);
+    expect(effectiveFloor(FLOORED, undefined)).toBe(3);
+    expect(effectiveFloor(FLOORED, 4)).toBe(4);
+    expect(effectiveFloor({ requiredSteps: [] }, undefined)).toBe(3);
+    const r = buildScorecard(input([q({ score: 1 })], { qualitativeFloor: 1 }), gate("passed"), KNOWN, FLOORED);
+    expect(r.releaseEligible).toBe(false);
+    expect(r.belowFloor).toEqual(["Q1"]);
+    expect(r.inputErrors).toContain(
+      "qualitativeFloor 1 is below the release policy minimum 3; the scorecard cannot lower it",
+    );
+    expect(r.markdown).toContain("Floor: 3/5");
+  });
+  it("the foundation policy fixes the minimum at 3", async () => {
+    const { RELEASE_POLICIES } = await import("../../scripts/lib/release-policy.ts");
+    expect(RELEASE_POLICIES.foundation?.qualitativeFloor).toBe(3);
+  });
+});

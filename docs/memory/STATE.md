@@ -2,7 +2,8 @@
 
 Last updated: 2026-12-02 · Phase 1 foundation + fixes for the eight P1 findings of the
 review of PR #1 (`9ec6666`) + fixes for the open findings of the re-check of PR #2
-(`3794c85`) · branch `beast-pr2-recheck-fixes`
+(`3794c85`) + fixes for the four findings of the re-check of PR #3 (`c7826b8`) · branch
+`beast-pr2-recheck-fixes`
 
 ## What exists
 
@@ -22,7 +23,8 @@ cannot contain the results for the commit that contains it.
 
 ## Not verified / open
 
-- **Merge protection: OPEN.** `main` is not protected (rules `[]`, checked 2026-12-02);
+- **Merge protection: OPEN.** `main` is not protected (rules `[]`, `protected: false`,
+  re-checked 2026-12-02 after the PR #3 re-check fixes);
   the ruleset templates are not applied (`docs/github-settings.md`, which also describes
   verifying and activating the checks for the combined stacked change). Until then the
   gate is evidence, not a merge control.

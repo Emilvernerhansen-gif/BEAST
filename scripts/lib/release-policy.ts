@@ -7,6 +7,7 @@ import type { ReleasePolicy } from "./scorecard.ts";
 export const RELEASE_POLICIES: Readonly<Record<string, ReleasePolicy>> = {
   foundation: {
     requiredSteps: GATE_IDS,
+    qualitativeFloor: 3,
     requiredCriteria: [
       {
         id: "Q-PROD-1",

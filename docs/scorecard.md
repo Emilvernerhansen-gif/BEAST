@@ -20,7 +20,9 @@ comment or report). A score without assessor, date or evidence is **invalid**.
 ## Release eligibility
 
 Eligible only if **all** hold: objective verdict PASS; no invalid assessments; every item
-assessed; every score ≥ the floor (default 3). Qualitative scores can block a release but
+assessed; every score ≥ the floor. The release policy of the approved profile
+(`scripts/lib/release-policy.ts`) fixes the mandatory criteria and the minimum score
+(foundation: 3); a scorecard may raise the floor but never lower it. Qualitative scores can block a release but
 can never compensate for an objective failure.
 
 `node scripts/scorecard.ts` writes `reports/scorecard-<product>.md` and exits 0 only when
@@ -28,7 +30,10 @@ eligible.
 
 ## Using it for a new product
 
-1. Copy `scorecards/foundation.json` to `scorecards/<product>.json`.
-2. Set `requiredSteps` (normally all gate steps).
-3. Add one qualitative item per `judgement` acceptance criterion
+1. Add an approved release policy for the profile `<product>` in
+   `scripts/lib/release-policy.ts` (required steps, mandatory criteria, minimum score);
+   a scorecard without an approved profile is rejected.
+2. Copy `scorecards/foundation.json` to `scorecards/<product>.json`.
+3. Set `requiredSteps` (normally all gate steps).
+4. Add one qualitative item per `judgement` acceptance criterion
    (`docs/acceptance/README.md`), leaving `score: null` until assessed.

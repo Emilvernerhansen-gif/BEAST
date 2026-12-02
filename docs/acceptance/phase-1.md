@@ -52,3 +52,15 @@ to show the failure). Before/after outputs are in the hand-off for `beast-pr2-re
 | AC-TP-4 | A binary with a missing, empty or malformed pinned checksum is never executed, not even for the version probe | automated: `regression` (R4), unit `pinned digests` | verified (see hand-off) |
 | AC-GATE-5 | The design step's server is stopped on every exit path, including a browser failure | automated: `regression` (R5) | verified (see hand-off) |
 | AC-CI-3 | The owner can verify and activate the required checks for the combined change; merge protection is marked open until active | inspection: `docs/github-settings.md` | documented; **merge protection OPEN** |
+
+## Fixes for the re-check of PR #3 (findings at `c7826b8`)
+
+Regression tests: `tests/regression/pr3-recheck.test.ts` (runs against `c7826b8` unchanged
+to show the failure). Before/after outputs are in the description of PR #3.
+
+| ID | Criterion | Method | Status |
+| --- | --- | --- | --- |
+| AC-EVID-7 | Summary and scorecard accept only the sealed result of the current run; an older green report left by an interrupted start is rejected | automated: `regression` (F1) | verified (see PR #3) |
+| AC-EVID-8 | The run lock is exclusive between real processes, also when the owner is slower than any stale limit; a dead owner's lock is cleared safely | automated: `regression` (F2, real processes), unit `never breaks a lock by age` | verified (see PR #3) |
+| AC-SEC-4 | Different staged (path, stage) entries never overwrite each other during the index export | automated: `regression` (F3), unit `export names` | verified (see PR #3) |
+| AC-EVID-9 | The foundation's minimum score 3 is fixed by the release policy; an input floor cannot lower it | automated: `regression` (F4), unit `minimum score` | verified (see PR #3) |

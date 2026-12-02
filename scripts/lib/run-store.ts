@@ -11,18 +11,10 @@
 //    record steps or publish; an older run is superseded the moment a newer one starts.
 //  - Starting a run, recording a step and publishing happen under an exclusive lock, so
 //    the "am I current?" check and the write cannot interleave with another run.
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+
+import { randomUUID } from "node:crypto";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { type Inputs, identityMismatch, type RunIdentity } from "./identity.ts";
 import { GATE_SCHEMA, type GateRun, type StepResult, validateStep } from "./results.ts";
@@ -54,30 +46,108 @@ const sleep = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-/** Runs `fn` while holding an exclusive lock file (O_EXCL). A lock older than `staleMs` is broken. */
-export function withLock<T>(root: string, fn: () => T, staleMs = 30_000, timeoutMs = 20_000): T {
+interface LockOwner {
+  pid: number;
+  host: string;
+  token: string;
+  acquiredAt: string;
+}
+
+const breakPath = (root: string) => join(gateDir(root), ".lock.break");
+
+function readOwner(path: string): LockOwner | null {
+  try {
+    const o = JSON.parse(readFileSync(path, "utf8")) as LockOwner;
+    return typeof o.pid === "number" && typeof o.token === "string" ? o : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True only when the owner provably no longer exists: same host and the pid is gone.
+ * An unreadable owner, another host or EPERM all count as alive (never broken).
+ */
+export function ownerIsDead(o: LockOwner | null): boolean {
+  if (!o || o.host !== hostname()) return false;
+  try {
+    process.kill(o.pid, 0);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
+/** Creates `path` atomically with full content; false if it already exists. */
+function createExclusive(path: string, content: string): boolean {
+  const tmp = `${path}.${process.pid}.${randomUUID()}`;
+  writeFileSync(tmp, content);
+  try {
+    linkSync(tmp, path); // atomic: fails with EEXIST if the lock exists
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * Clears the lock of a dead owner. Breakers are serialised by `.lock.break` (created
+ * exclusively), and the owner is re-read under it, so a breaker can only ever remove the
+ * very lock file it judged dead — never a lock that a live process acquired meanwhile.
+ * A break mutex left by a dead breaker is not removed automatically (that would need the
+ * same protection again); waiting then times out with an explicit message.
+ */
+function breakDeadLock(root: string, dead: LockOwner): void {
+  const me = JSON.stringify({
+    pid: process.pid,
+    host: hostname(),
+    token: randomUUID(),
+    acquiredAt: new Date().toISOString(),
+  });
+  if (!createExclusive(breakPath(root), me)) return;
+  try {
+    const now = readOwner(lockPath(root));
+    if (now && now.token === dead.token && ownerIsDead(now)) rmSync(lockPath(root), { force: true });
+  } finally {
+    rmSync(breakPath(root), { force: true });
+  }
+}
+
+/**
+ * Runs `fn` while holding the exclusive gate report lock. The lock is owned by a process
+ * (pid + host + random token). It is never broken because of its age: a slow owner keeps
+ * it as long as it is alive. Only the lock of a provably dead owner is cleared.
+ * `_staleMs` is accepted for compatibility and ignored.
+ */
+export function withLock<T>(root: string, fn: () => T, _staleMs?: number, timeoutMs = 20_000): T {
   mkdirSync(gateDir(root), { recursive: true });
   const path = lockPath(root);
+  const token = randomUUID();
+  const owner: LockOwner = { pid: process.pid, host: hostname(), token, acquiredAt: new Date().toISOString() };
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      closeSync(openSync(path, "wx"));
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      try {
-        if (Date.now() - statSync(path).mtimeMs > staleMs) rmSync(path, { force: true });
-      } catch {
-        /* lock vanished in between: retry */
-      }
-      if (Date.now() > deadline) throw new Error("timed out waiting for the gate report lock");
-      sleep(20);
+  while (!createExclusive(path, JSON.stringify(owner))) {
+    const holder = readOwner(path);
+    // A dead owner's lock is cleared (if no other breaker is active); then retry. The
+    // deadline and the pause below still apply, so a stuck break mutex cannot spin.
+    if (holder && ownerIsDead(holder)) breakDeadLock(root, holder);
+    if (!existsSync(path)) continue;
+    if (Date.now() > deadline) {
+      const who = holder ? `pid ${holder.pid} on ${holder.host} (alive or unverifiable)` : "an unreadable owner";
+      const extra = existsSync(breakPath(root)) ? `; if no gate process is running, remove ${breakPath(root)}` : "";
+      throw new Error(
+        `timed out waiting for the gate report lock held by ${who}; it is never broken while its owner may be alive${extra}`,
+      );
     }
+    sleep(20);
   }
   try {
     return fn();
   } finally {
-    rmSync(path, { force: true });
+    // Release only our own lock.
+    if (readOwner(path)?.token === token) rmSync(path, { force: true });
   }
 }
 
@@ -134,11 +204,13 @@ export function beginOrJoinRun(
       ];
       return { meta, errors };
     }
+    // Order matters if startup is interrupted: first withdraw the old report, then
+    // register the new run. Readers additionally accept only the current, sealed run.
+    invalidateSnapshotUnlocked(root);
     mkdirSync(join(dir, "steps"), { recursive: true });
     const meta: RunMeta = { identity, startedAt: new Date().toISOString(), environment };
     writeAtomic(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
     writeAtomic(currentRunPath(root), `${runId}\n`);
-    invalidateSnapshotUnlocked(root);
     return { meta, errors: [] };
   });
 }
@@ -221,6 +293,22 @@ export function sealAndPublish(root: string, run: GateRun, summary: string): str
     writeAtomic(snapshotPath(root), json);
     return [];
   });
+}
+
+/**
+ * The published snapshot is evidence only if it belongs to the CURRENT run and that run
+ * is sealed with exactly this content. An older report that survived an interrupted
+ * start, or a snapshot edited after sealing, is rejected.
+ */
+export function snapshotProvenance(root: string, value: unknown): string[] {
+  const runId = (value as { identity?: { runId?: unknown } } | null)?.identity?.runId;
+  if (typeof runId !== "string") return [];
+  const cur = currentRun(root);
+  if (cur !== runId) return [`report is from run ${runId}, but the current run is ${cur ?? "(none)"}`];
+  if (!isSealed(root, runId)) return [`run ${runId} is not finalized`];
+  const sealed = readFileSync(sealPath(root, runId), "utf8");
+  const published = readFileSync(snapshotPath(root), "utf8");
+  return sealed === published ? [] : [`report differs from the sealed results of run ${runId}`];
 }
 
 export function readSnapshot(root: string): { value: unknown; errors: string[] } {

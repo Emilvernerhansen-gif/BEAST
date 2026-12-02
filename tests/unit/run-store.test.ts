@@ -183,18 +183,40 @@ describe("immutability", () => {
     expect(fresh.identity.runId).toBe("new");
   });
 
-  it("serialises writers with an exclusive lock and breaks stale locks", () => {
+  it("never breaks a lock by age, but clears a provably dead owner's lock", async () => {
+    const { ownerIsDead } = await import("../../scripts/lib/run-store.ts");
+    const { hostname } = await import("node:os");
     const dir = repo();
+    const lock = join(dir, "reports", "gate", ".lock");
     mkdirSync(join(dir, "reports", "gate"), { recursive: true });
     const order: string[] = [];
     withLock(dir, () => {
       order.push("outer");
-      expect(() => withLock(dir, () => order.push("inner"), 30_000, 50)).toThrow(/timed out waiting/);
+      // Our own live lock: a nested attempt waits and times out, it never breaks it.
+      expect(() => withLock(dir, () => order.push("inner"), 0, 50)).toThrow(
+        /never broken while its owner may be alive/,
+      );
     });
-    expect(withLock(dir, () => 42)).toBe(42);
-    writeFileSync(join(dir, "reports", "gate", ".lock"), "");
-    expect(withLock(dir, () => "broken stale lock", 0)).toBe("broken stale lock");
     expect(order).toEqual(["outer"]);
+    expect(withLock(dir, () => 42)).toBe(42);
+    // A dead owner's lock (pid that cannot exist) is cleared.
+    const dead = { pid: 2 ** 22 + 12345, host: hostname(), token: "t", acquiredAt: "x" };
+    expect(ownerIsDead(dead)).toBe(true);
+    writeFileSync(lock, JSON.stringify(dead));
+    expect(withLock(dir, () => "cleared")).toBe("cleared");
+    // Unverifiable owners are treated as alive: another host, or unreadable content.
+    expect(ownerIsDead({ ...dead, host: "elsewhere" })).toBe(false);
+    expect(ownerIsDead({ ...dead, pid: process.pid })).toBe(false);
+    expect(ownerIsDead(null)).toBe(false);
+    writeFileSync(lock, "garbage");
+    expect(() => withLock(dir, () => 0, 0, 50)).toThrow(/unreadable owner/);
+    writeFileSync(join(dir, "reports", "gate", ".lock.break"), "{}");
+    expect(() => withLock(dir, () => 0, 0, 50)).toThrow(/remove .*\.lock\.break/);
+    // A dead owner's lock behind a stuck break mutex: bounded wait with the explicit message.
+    writeFileSync(lock, JSON.stringify(dead));
+    const t0 = Date.now();
+    expect(() => withLock(dir, () => 0, 0, 100)).toThrow(/remove .*\.lock\.break/);
+    expect(Date.now() - t0).toBeLessThan(2_000);
     expect(currentRun(repo())).toBeNull();
   });
 });

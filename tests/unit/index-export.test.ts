@@ -32,8 +32,8 @@ describe("exportIndex", () => {
     writeFileSync(join(repo, "a.cfg"), "value from-env\n");
     const out = mkdtempSync(join(tmpdir(), "beast-index-out-"));
     expect(exportIndex(repo, out)).toBe(3);
-    expect(readFileSync(join(out, "a.cfg"), "utf8")).toBe("value MARKER\n");
-    expect(readFileSync(join(out, "link"), "utf8")).toBe("a.cfg");
+    expect(readFileSync(join(out, "stage0", "a.cfg"), "utf8")).toBe("value MARKER\n");
+    expect(readFileSync(join(out, "stage0", "link"), "utf8")).toBe("a.cfg");
     // The filter really would have hidden the marker on checkout:
     const co = mkdtempSync(join(tmpdir(), "beast-index-co-"));
     git(repo, "checkout-index", "--all", `--prefix=${co}/`);
@@ -42,5 +42,29 @@ describe("exportIndex", () => {
 
   it("fails outside a git repository", () => {
     expect(() => exportIndex(mkdtempSync(join(tmpdir(), "beast-nogit-")), tmpdir())).toThrow(/git ls-files failed/);
+  });
+});
+
+describe("export names", () => {
+  it("keep different (path, stage) entries distinct, including suffix look-alikes", async () => {
+    const { exportName } = await import("../../scripts/lib/index-export.ts");
+    const sha = "a".repeat(40);
+    const names = [
+      { mode: "100644", sha, stage: 3, path: "x.cfg" },
+      { mode: "100644", sha, stage: 0, path: "x.cfg~stage3" },
+      { mode: "100644", sha, stage: 0, path: "stage3/x.cfg" },
+    ].map(exportName);
+    expect(new Set(names).size).toBe(3);
+    expect(names).toEqual(["stage3/x.cfg", "stage0/x.cfg~stage3", "stage0/stage3/x.cfg"]);
+  });
+
+  it("aborts instead of overwriting when the export directory already holds a file", () => {
+    const repo = mkdtempSync(join(tmpdir(), "beast-index-"));
+    git(repo, "init", "-q");
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git(repo, "add", "a.txt");
+    const out = mkdtempSync(join(tmpdir(), "beast-index-out-"));
+    expect(exportIndex(repo, out)).toBe(1);
+    expect(() => exportIndex(repo, out)).toThrow(/EEXIST/);
   });
 });

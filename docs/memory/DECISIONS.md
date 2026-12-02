@@ -98,3 +98,23 @@ lighthouserc's flags); Lighthouse sets `CHROME_PATH` to the same binary.
 R6: the agent changed no GitHub settings. `docs/github-settings.md` marks merge
 protection as OPEN and describes how to verify and activate the required checks for the
 combined (stacked) change against `main`.
+
+## D-19 · 2026-12-02 · Evidence only from the current, sealed run
+PR #3 re-check (F1): an interrupted start could leave an older green report readable.
+Startup now withdraws the report before registering the run, and readers require the
+snapshot to be the sealed result of `current-run` with identical content.
+
+## D-20 · 2026-12-02 · Process-owned lock, never broken by age
+F2: a lock older than 30 s was broken even if its owner was alive and still writing.
+The lock now records pid/host/token, is created atomically (`link`), and is cleared only
+when its owner is provably dead, by one breaker at a time. Trade-off: if a process dies
+while holding the break mutex (a window of microseconds), waiters time out with a message
+asking to remove `reports/gate/.lock.break`, instead of risking two writers.
+
+## D-21 · 2026-12-02 · Index export keeps (path, stage) unique
+F3: the `path~stageN` naming let a real path collide with a conflict stage. Stages are
+exported under separate roots with verbatim paths, and files are created exclusively.
+
+## D-22 · 2026-12-02 · The release policy fixes the minimum score
+F4: the foundation policy sets `qualitativeFloor: 3`; a lower input floor is rejected
+and the policy floor applies regardless.
