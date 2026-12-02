@@ -316,10 +316,18 @@ export function evaluatePr(client: Client, n: number): PrStatusResult {
 
 function collect(client: Client, pr: Json, f: Findings): void {
   // K1 — open, not draft, base main. Merged/closed/other base end the evaluation.
-  if (pr?.merged === true) return f.blocker("merged", "PR'en er allerede merget.");
-  if (pr?.state !== "open") return f.blocker("closed", "PR'en er lukket uden merge.");
-  if (pr?.base?.ref !== "main")
-    return f.blocker("wrong-base", `PR'ens base er ${JSON.stringify(pr?.base?.ref)}, ikke main.`);
+  if (pr?.merged === true) {
+    f.blocker("merged", "PR'en er allerede merget.");
+    return;
+  }
+  if (pr?.state !== "open") {
+    f.blocker("closed", "PR'en er lukket uden merge.");
+    return;
+  }
+  if (pr?.base?.ref !== "main") {
+    f.blocker("wrong-base", `PR'ens base er ${JSON.stringify(pr?.base?.ref)}, ikke main.`);
+    return;
+  }
   if (pr.draft === true) f.blocker("draft", "PR'en er en draft.");
   else f.ok("K1", "PR'en er åben, ikke draft, og går mod main.");
 

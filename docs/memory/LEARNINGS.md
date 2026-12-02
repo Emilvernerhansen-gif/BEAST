@@ -85,3 +85,9 @@ stuck break mutex. Unit-tested now: the wait stays bounded.
 ## L-16 · 2026-12-02 · `gh api --include` without headers
 A response of only a status line and a blank line was parsed as "no body", hiding an
 unreadable body. Found by a unit test before first use; the parser now handles it.
+
+## L-17 · 2026-12-02 · Judge a check by its exit code, not by its last output line
+Before the first PR-STATUS commit, `biome ci … | tail -1` printed an empty line, which was
+read as "clean"; the gate then failed on `lint` (void return, fixture formatting) and the
+self-test reported the lint case as BROKEN because the repository was not lint-clean.
+Always read `$?` (or run the gate step) before committing.
