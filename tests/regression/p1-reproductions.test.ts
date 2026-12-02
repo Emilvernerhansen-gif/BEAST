@@ -243,6 +243,8 @@ describe("P1-7 only the pinned, checksum-verified binaries run", () => {
 
   it("the secrets step and doctor reject a gitleaks binary that does not match the pin", async () => {
     const c = fresh("copy");
+    const realBinary = join(process.cwd(), "tools", "bin", "gitleaks");
+    const before = existsSync(realBinary) ? readFileSync(realBinary) : null;
     rmSync(join(c.dir, "tools", "bin", "gitleaks"), { force: true });
     fakeBinary(join(c.dir, "tools", "bin"), "gitleaks", '[ "$1" = version ] && echo 8.30.1\nexit 0');
     const scan = await run(c.dir, "bash", ["scripts/run-gitleaks.sh"]);
@@ -250,6 +252,8 @@ describe("P1-7 only the pinned, checksum-verified binaries run", () => {
     const doc = await run(c.dir, "node", ["scripts/doctor.ts", "--json", "--offline"]);
     const results = JSON.parse(doc.out.slice(doc.out.indexOf("["))) as { id: string; level: string }[];
     expect(results.find((x) => x.id === "gitleaks")?.level).toBe("fail");
+    // The tamper must stay inside the copy.
+    if (before) expect(readFileSync(realBinary).equals(before)).toBe(true);
   }, 120_000);
 });
 

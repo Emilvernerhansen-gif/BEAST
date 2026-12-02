@@ -53,7 +53,8 @@ export function makeCopy(tools: "link" | "copy" = "link"): Copy {
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   if (existsSync(join(root, "tools"))) {
     if (tools === "link") symlinkSync(join(root, "tools"), join(dir, "tools"));
-    else cpSync(join(root, "tools"), join(dir, "tools"), { recursive: true, verbatimSymlinks: true });
+    // Dereference: a tamper test must never write through a link into the real tools.
+    else cpSync(join(root, "tools"), join(dir, "tools"), { recursive: true, dereference: true });
   }
   const git = (...args: string[]): string => {
     const r = spawnSync("git", [...GIT_ID, ...args], { cwd: dir, encoding: "utf8" });

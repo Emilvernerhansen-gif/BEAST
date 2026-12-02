@@ -43,3 +43,9 @@ injections are now required to change the file, or the self-test aborts.
 (2) `.gitignore` patterns with a trailing slash (`node_modules/`, `tools/bin/`) match
 directories but not symlinks, so in linked copies they appeared as untracked inputs.
 Patterns now have no trailing slash; `tools/impeccable-home` is ignored too.
+
+## L-9 · 2026-12-02 · A tamper test wrote through a symlink into the real tool
+In the self-test copy `tools/bin` is a symlink; the regression helper copied it as a link,
+so the fake-gitleaks test overwrote the real `tools/bin/gitleaks`. The next gate run
+caught it immediately (sha256 mismatch → `secrets` FAIL). The helper now dereferences,
+and the test asserts the real binary is unchanged. Recovery: `node scripts/tool.ts install gitleaks`.
