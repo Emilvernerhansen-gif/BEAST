@@ -66,7 +66,9 @@ run_step() { # step phase -> exit code under the step contract
 case_run() {
   local step="$1" desc="$2" inject="$3" repair="$4" expect="$5" broken fixed reason verdict
   echo "── $step: $desc"
+  last_backup=""
   "$inject"
+  [ -z "$last_backup" ] || assert_changed "$step"
   executed=$((executed + 1))
   if run_step "$step" fault; then broken=0; else broken=$?; fi
   cp "$work/$step.out" "$work/$step.fault.out"
@@ -86,8 +88,15 @@ case_run() {
   echo "| \`$step\` | $desc | exit $broken | \`${expect//|/\\|}\`: $reason | exit $fixed | $verdict |" >> "$report"
 }
 
-backup() { cp "$copy/$1" "$work/backup.$(echo "$1" | tr / _)"; }
+backup() { cp "$copy/$1" "$work/backup.$(echo "$1" | tr / _)"; last_backup="$1"; }
 restore() { cp "$work/backup.$(echo "$1" | tr / _)" "$copy/$1"; }
+# An injection that changes nothing would make a "detection" meaningless: abort loudly.
+assert_changed() {
+  if cmp -s "$copy/$last_backup" "$work/backup.$(echo "$last_backup" | tr / _)"; then
+    echo "self-test: injection for $1 did not change $last_backup (stale fault definition)" >&2
+    exit 1
+  fi
+}
 
 # --- Fault definitions -------------------------------------------------------
 
@@ -100,8 +109,8 @@ fix_third_party() { restore .claude/skills/impeccable/SKILL.md; }
 inj_lint() { backup scripts/lib/results.ts; printf '\nexport function unused(a: any) { var x = a == 1; return x }\n' >> "$copy/scripts/lib/results.ts"; }
 fix_lint() { restore scripts/lib/results.ts; }
 
-inj_typecheck() { backup scripts/lib/scorecard.ts; sed -i 's/const floor = input.qualitativeFloor ?? 3;/const floor: string = input.qualitativeFloor ?? 3;/' "$copy/scripts/lib/scorecard.ts"; }
-fix_typecheck() { restore scripts/lib/scorecard.ts; }
+inj_typecheck() { backup scripts/lib/results.ts; printf '\nexport const broken: string = EXIT.PASS;\n' >> "$copy/scripts/lib/results.ts"; }
+fix_typecheck() { restore scripts/lib/results.ts; }
 
 # A real logic regression: skipped steps counted as passing.
 inj_unit() { backup scripts/lib/results.ts; sed -i 's/if (!s || !isPassed(s)) return "INCOMPLETE";/if (!s) return "INCOMPLETE";/' "$copy/scripts/lib/results.ts"; }

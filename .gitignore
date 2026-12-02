@@ -1,10 +1,12 @@
-node_modules/
+# No trailing slash: also matches symlinks (the self-test and regression copies link these).
+node_modules
 reports/
 coverage/
 test-results/
 playwright-report/
 .lighthouseci/
-tools/bin/
+tools/bin
+tools/impeccable-home
 .env
 .env.*
 *.log

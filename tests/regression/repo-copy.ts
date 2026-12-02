@@ -38,6 +38,8 @@ export function makeCopy(tools: "link" | "copy" = "link"): Copy {
     .stdout.split("\0")
     .filter(Boolean);
   for (const f of files) {
+    // Shared, git-ignored trees are linked below, never copied.
+    if (/^(node_modules|tools)(\/|$)/.test(f)) continue;
     const src = join(root, f);
     if (!existsSync(src) && !isLink(src)) continue;
     const dest = join(dir, f);

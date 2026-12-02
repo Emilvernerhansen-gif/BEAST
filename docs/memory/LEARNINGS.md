@@ -35,3 +35,11 @@ it report success without the property holding (`tests/regression/`).
 ## L-7 · 2026-12-02 · Evidence needs `reports/` to be git-ignored
 The input digest includes untracked files; if `reports/` were tracked or not ignored,
 every published snapshot would make itself stale.
+
+## L-8 · 2026-12-02 · The self-test caught two defects in the P1 fix itself
+(1) A fault definition (`sed` on a line that had been rewritten) silently injected
+nothing, so the typecheck "fault" passed; the self-test reported BROKEN GATE. Fault
+injections are now required to change the file, or the self-test aborts.
+(2) `.gitignore` patterns with a trailing slash (`node_modules/`, `tools/bin/`) match
+directories but not symlinks, so in linked copies they appeared as untracked inputs.
+Patterns now have no trailing slash; `tools/impeccable-home` is ignored too.
