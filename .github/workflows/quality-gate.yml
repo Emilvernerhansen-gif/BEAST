@@ -1,0 +1,99 @@
+name: Quality gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: read the code, nothing else. No secrets are used.
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  IMPECCABLE_NO_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the full history
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install pinned dependencies
+        id: install
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          bash scripts/install-gitleaks.sh
+
+      - name: BEAST DOCTOR
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/doctor.ts
+
+      # Each step records its own result; all run even if an earlier one fails,
+      # so the summary shows the complete picture.
+      - name: "Gate: skills"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only skills
+      - name: "Gate: third-party"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only third-party
+      - name: "Gate: lint"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only lint
+      - name: "Gate: typecheck"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only typecheck
+      - name: "Gate: unit"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only unit
+      - name: "Gate: secrets"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only secrets
+      - name: "Gate: audit"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only audit
+      - name: "Gate: design"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only design
+      - name: "Gate: e2e"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only e2e
+      - name: "Gate: lighthouse"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --merge --only lighthouse
+
+      - name: Verdict and job summary
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts --summarize
+
+      - name: Scorecard (informational)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          node scripts/scorecard.ts scorecards/foundation.json >/dev/null || true
+          cat reports/scorecard-foundation.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-gate-reports
+          path: reports/
+          retention-days: 14
+          if-no-files-found: warn
