@@ -23,7 +23,8 @@
     "secrets": "bash scripts/run-gitleaks.sh",
     "skills:check": "node scripts/check-skills.ts",
     "scorecard": "node scripts/scorecard.ts",
-    "serve": "node web/server.ts"
+    "serve": "node web/server.ts",
+    "pr-status": "node scripts/pr-status.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

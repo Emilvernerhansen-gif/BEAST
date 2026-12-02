@@ -7,7 +7,8 @@ review of PR #1 (`9ec6666`) + fixes for the open findings of the re-check of PR 
 
 ## What exists
 
-No product yet. Working standard (`AGENTS.md`, `CLAUDE.md`), 12 BEAST skills, vendored
+First product function in progress: **BEAST PR-STATUS v1** (branch
+`beast-pr-status-v1`, `docs/pr-status.md`). Before it: no product. Working standard (`AGENTS.md`, `CLAUDE.md`), 12 BEAST skills, vendored
 Impeccable (skill-v4.9.1), Superpowers 7.0.2 via the harness plugin, an 11-step
 deterministic quality gate with identity-bound, immutable runs and one exit-code contract,
 a gate self-test, BEAST DOCTOR, a validated product scorecard with a release policy in
@@ -23,11 +24,10 @@ cannot contain the results for the commit that contains it.
 
 ## Not verified / open
 
-- **Merge protection: OPEN.** `main` is not protected (rules `[]`, `protected: false`,
-  re-checked 2026-12-02 after the PR #3 re-check fixes);
-  the ruleset templates are not applied (`docs/github-settings.md`, which also describes
-  verifying and activating the checks for the combined stacked change). Until then the
-  gate is evidence, not a merge control.
+- **Merge protection: ACTIVE since the foundation merge.** `npm run doctor` on
+  2026-12-02 reports `main requires the Gate and Self-test checks` (rules: deletion,
+  non_fast_forward, pull_request, required_status_checks Gate + Self-test, integration
+  15368), checked with `gh api repos/Emilvernerhansen-gif/BEAST/rules/branches/main`.
   Single-maintainer limitation: GitHub does not let a PR author approve their own PR.
 - `audit` has no fault-injection case.
 - Harness loading of skills (Codex/Claude) is not tested by the gate (structure only).

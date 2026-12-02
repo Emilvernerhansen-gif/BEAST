@@ -81,3 +81,7 @@ attached. Create the exit promise when spawning.
 ## L-15 · 2026-12-02 · A retry loop with `continue` can skip its own deadline
 The first F2 fix looped without pause or deadline when a dead owner's lock sat behind a
 stuck break mutex. Unit-tested now: the wait stays bounded.
+
+## L-16 · 2026-12-02 · `gh api --include` without headers
+A response of only a status line and a blank line was parsed as "no body", hiding an
+unreadable body. Found by a unit test before first use; the parser now handles it.

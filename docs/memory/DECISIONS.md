@@ -118,3 +118,17 @@ exported under separate roots with verbatim paths, and files are created exclusi
 ## D-22 · 2026-12-02 · The release policy fixes the minimum score
 F4: the foundation policy sets `qualitativeFloor: 3`; a lower input floor is rejected
 and the policy floor applies regardless.
+
+## D-23 · 2026-12-02 · BEAST PR-STATUS v1: read-only CLI, KLAR only on positive proof
+First product function (scope approved by the product owner with three clarifications).
+One CLI command for one PR in this repository, GET-only through `gh api` with an endpoint
+allowlist and one 10-second deadline. KLAR requires K1–K6 to be confirmed; check runs are
+identified via workflow + job and confirmed through `check-runs/{id}` (head SHA or
+GitHub's test-merge commit); the latest decisive review counts; `unstable` alone is not a
+breach; a revision change, deadline, access or rate-limit failure always gives
+KAN IKKE AFGØRES. Reverse: delete `scripts/pr-status.ts` and `scripts/lib/pr-status/`.
+
+## D-24 · 2026-12-02 · Runs bound to the PR via `pull_requests`, else head branch + repo
+Recorded responses showed `pull_requests: []` on runs of a merged PR. A run counts for a
+PR if its `pull_requests` lists the PR, or — only when that list is empty — if its head
+branch and head repository match the PR's.

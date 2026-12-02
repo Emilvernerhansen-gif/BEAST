@@ -4,13 +4,11 @@ The workflows prove that the checks **ran** for a commit. Only repository settin
 them **merge requirements**, and only settings outside the repository cannot be changed
 by a pull request. Until these are active, a green gate is evidence, not a control.
 
-> **Merge protection: OPEN (not active).** Checked 2026-12-02 with
-> `gh api repos/Emilvernerhansen-gif/BEAST/rules/branches/main` → `[]` and
-> `gh api repos/Emilvernerhansen-gif/BEAST/branches/main --jq .protected` → `false`.
-> No agent has changed these settings. Until the product owner activates a ruleset and
-> the verification below succeeds, nothing technically prevents merging a red change
-> into `main`; the doctor reports this as `branch-protection` WARN. Update this line
-> (date + command output) when it changes.
+> **Merge protection: ACTIVE.** Checked 2026-12-02 after the foundation merge with
+> `gh api repos/Emilvernerhansen-gif/BEAST/rules/branches/main` → rules `deletion`,
+> `non_fast_forward`, `pull_request`, `required_status_checks` with `Gate` and
+> `Self-test` (integration 15368 = GitHub Actions); `npm run doctor` → `branch-protection
+> OK`. Activated by the product owner; no agent changed these settings.
 
 ## Required merge controls (ruleset on `main`)
 
