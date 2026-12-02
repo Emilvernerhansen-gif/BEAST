@@ -1,42 +1,86 @@
-// BEAST quality gate. Runs deterministic checks, judges each by exit code only,
-// and writes machine-readable results plus a Markdown summary.
+// BEAST quality gate. Runs deterministic checks, judges each by exit code only, binds
+// every result to the run identity (commit + inputs + run id) and publishes a validated
+// snapshot. Exit status contract (one translation, scripts/lib/results.ts EXIT):
+//   0 PASS (full gate, every step passed)   1 FAIL   2 INCOMPLETE   3 INVALID evidence   64 usage
 //
-//   node scripts/gate.ts                 run every step
-//   node scripts/gate.ts --only lint,unit
-//   node scripts/gate.ts --skip lighthouse   (recorded as SKIP; verdict becomes INCOMPLETE)
-//   node scripts/gate.ts --merge         merge into existing reports/gate/results.json (CI uses this per step)
-//   node scripts/gate.ts --summarize     only render the summary of existing results and exit with the verdict
+//   node scripts/gate.ts                       full gate (new run)
+//   node scripts/gate.ts --only lint,unit      subset: at best INCOMPLETE (exit 2), never PASS
+//   node scripts/gate.ts --skip lighthouse     recorded as SKIP: INCOMPLETE
+//   node scripts/gate.ts step <id> --run <id>  run ONE step into run <id>. Step contract:
+//                                              0 step passed, 1 step failed, 3 identity mismatch
+//   node scripts/gate.ts finalize --run <id>   assemble run <id>, validate, publish, exit by verdict
+//   node scripts/gate.ts --summarize           validate + render the published snapshot, exit by verdict
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { loadCurrentEvidence } from "./lib/evidence.ts";
 import { GATE_STEPS, type GateStep, selectSteps } from "./lib/gate-steps.ts";
+import { currentInputs, identityMismatch, isValidRunId, newRunId, type RunIdentity } from "./lib/identity.ts";
 import { repoRoot } from "./lib/paths.ts";
-import { type GateRun, mergeRuns, renderSummary, type StepResult, verdict } from "./lib/results.ts";
+import {
+  EXIT,
+  exitCodeFor,
+  type GateRun,
+  renderInvalid,
+  renderSummary,
+  type StepResult,
+  validateRun,
+  verdict,
+} from "./lib/results.ts";
+import {
+  assembleRun,
+  beginOrJoinRun,
+  invalidateSnapshot,
+  publishSnapshot,
+  recordStep,
+  runDir,
+} from "./lib/run-store.ts";
 
 const root = repoRoot();
-const outDir = join(root, "reports", "gate");
-const resultsFile = join(outDir, "results.json");
-const REQUIRED = GATE_STEPS.map((s) => s.id);
+const ORDER = GATE_STEPS.map((s) => s.id);
+const environment: GateRun["environment"] = {
+  node: process.version,
+  platform: `${process.platform}-${process.arch}`,
+  ci: !!process.env.CI,
+};
 
-function listArg(name: string): string[] {
-  const i = process.argv.indexOf(name);
-  const v = i >= 0 ? process.argv[i + 1] : undefined;
-  return v
+function usage(message: string): never {
+  console.error(`gate: ${message}`);
+  console.error(
+    "usage: gate.ts [--only a,b] [--skip c] | gate.ts step <id> --run <run-id> | gate.ts finalize --run <run-id> | gate.ts --summarize",
+  );
+  process.exit(EXIT.USAGE);
+}
+
+function invalid(errors: readonly string[]): never {
+  console.error(renderInvalid(errors));
+  process.exit(EXIT.INVALID);
+}
+
+const list = (v: string | undefined): string[] =>
+  v
     ? v
         .split(",")
         .map((x) => x.trim())
         .filter(Boolean)
     : [];
+
+/** Lighthouse needs a Chrome binary; reuse Playwright's pinned Chromium unless CHROME_PATH is set. */
+async function ensureChromePath(): Promise<void> {
+  if (process.env.CHROME_PATH) return;
+  try {
+    const { chromium } = await import("@playwright/test");
+    process.env.CHROME_PATH = chromium.executablePath();
+  } catch {
+    /* the browser steps will fail and say why */
+  }
 }
 
-function gitCommit(): string | null {
-  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
-
-function runStep(step: GateStep): Promise<StepResult> {
-  const logPath = join(outDir, `${step.id}.log`);
-  const log = createWriteStream(logPath);
+function execStep(step: GateStep, runId: string): Promise<StepResult> {
+  const dir = runDir(root, runId);
+  mkdirSync(dir, { recursive: true });
+  const log = createWriteStream(join(dir, `${step.id}.log`));
   const started = Date.now();
   const [cmd, ...args] = step.command;
   console.log(`\n▶ ${step.id}: ${step.command.join(" ")}`);
@@ -52,7 +96,10 @@ function runStep(step: GateStep): Promise<StepResult> {
     };
     child.stdout.on("data", (c: Buffer) => tee(c, process.stdout));
     child.stderr.on("data", (c: Buffer) => tee(c, process.stderr));
+    let done = false;
     const finish = (code: number | null, note?: string): void => {
+      if (done) return;
+      done = true;
       if (note) log.write(`\n${note}\n`);
       log.end();
       const status = code === 0 ? "passed" : "failed";
@@ -61,10 +108,10 @@ function runStep(step: GateStep): Promise<StepResult> {
         id: step.id,
         title: step.title,
         status,
-        exitCode: code,
+        exitCode: code === 0 ? 0 : (code ?? null),
         durationMs: Date.now() - started,
         command: step.command.join(" "),
-        log: `reports/gate/${step.id}.log`,
+        log: `reports/gate/runs/${runId}/${step.id}.log`,
       });
     };
     child.on("error", (err) => finish(null, `spawn error: ${err.message}`));
@@ -72,75 +119,119 @@ function runStep(step: GateStep): Promise<StepResult> {
   });
 }
 
-function readPrevious(): GateRun | null {
-  if (!existsSync(resultsFile)) return null;
-  return JSON.parse(readFileSync(resultsFile, "utf8")) as GateRun;
+function gitAvailable(): boolean {
+  return spawnSync("git", ["rev-parse", "HEAD"], { cwd: root }).status === 0;
 }
 
-function publish(run: GateRun): void {
-  const summary = renderSummary(run, REQUIRED);
-  writeFileSync(resultsFile, `${JSON.stringify(run, null, 2)}\n`);
-  writeFileSync(join(outDir, "summary.md"), summary);
+/** Assembles, validates against the current inputs, publishes and exits by verdict. */
+function finalizeAndExit(runId: string, invalidReason?: string): never {
+  const { run, errors } = assembleRun(root, runId, ORDER);
+  if (!run || errors.length) invalid(errors);
+  if (invalidReason) run.invalidReason = invalidReason;
+  const inputs = currentInputs(root);
+  const checked = validateRun(run, ORDER, { ...inputs, runId });
+  const summary = checked.errors.length ? renderInvalid(checked.errors) : renderSummary(run, ORDER);
+  publishSnapshot(root, run, summary);
   console.log(`\n${summary}`);
-  if (process.env.GITHUB_STEP_SUMMARY && process.argv.includes("--summarize")) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
-  }
-}
-
-/** Lighthouse needs a Chrome binary; reuse Playwright's pinned Chromium unless CHROME_PATH is set. */
-async function ensureChromePath(): Promise<void> {
-  if (process.env.CHROME_PATH) return;
-  try {
-    const { chromium } = await import("@playwright/test");
-    process.env.CHROME_PATH = chromium.executablePath();
-  } catch {
-    /* lighthouse step will fail and say why */
-  }
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+  if (checked.errors.length) process.exit(EXIT.INVALID);
+  process.exit(exitCodeFor(verdict(run.steps, ORDER)));
 }
 
 async function main(): Promise<void> {
-  mkdirSync(outDir, { recursive: true });
-  await ensureChromePath();
-  if (process.argv.includes("--summarize")) {
-    const prev = readPrevious();
-    if (!prev) {
-      console.error("gate: no results to summarize");
-      process.exit(1);
-    }
-    publish(prev);
-    process.exit(verdict(prev.steps, REQUIRED) === "PASS" ? 0 : 1);
+  if (process.argv.includes("--merge")) {
+    usage(
+      "--merge was removed: results from different runs are never merged. Use `gate.ts step <id> --run <run-id>` then `gate.ts finalize --run <run-id>`.",
+    );
   }
-  const skip = listArg("--skip");
-  const only = listArg("--only");
-  const steps = selectSteps(GATE_STEPS, only, skip);
-  const startedAt = new Date().toISOString();
-  const results: StepResult[] = [];
-  for (const step of steps) results.push(await runStep(step));
+  let parsed: ReturnType<
+    typeof parseArgs<{ options: Record<string, { type: "string" | "boolean" }>; allowPositionals: true }>
+  >;
+  try {
+    parsed = parseArgs({
+      args: process.argv.slice(2),
+      options: {
+        only: { type: "string" },
+        skip: { type: "string" },
+        run: { type: "string" },
+        summarize: { type: "boolean" },
+      },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (e) {
+    usage((e as Error).message);
+  }
+  const { values, positionals } = parsed;
+  const [mode = "run", stepId] = positionals;
+  const runOpt = values.run as string | undefined;
+  if (runOpt !== undefined && !isValidRunId(runOpt)) usage(`invalid run id ${JSON.stringify(runOpt)}`);
+  if (!gitAvailable()) invalid(["not a git repository: gate evidence must be bound to a commit"]);
+
+  if (values.summarize) {
+    if (positionals.length) usage("--summarize takes no other arguments");
+    const { run, errors } = loadCurrentEvidence(root);
+    if (!run) invalid(errors);
+    console.log(renderSummary(run, ORDER));
+    process.exit(exitCodeFor(verdict(run.steps, ORDER)));
+  }
+
+  if (mode === "finalize") {
+    if (!runOpt) usage("finalize requires --run <run-id>");
+    finalizeAndExit(runOpt);
+  }
+
+  await ensureChromePath();
+
+  if (mode === "step") {
+    if (!runOpt) usage("step requires --run <run-id>");
+    const step = GATE_STEPS.find((s) => s.id === stepId);
+    if (!step) usage(`unknown step ${JSON.stringify(stepId)}; known: ${ORDER.join(", ")}`);
+    const before = currentInputs(root);
+    const { meta, errors } = beginOrJoinRun(root, runOpt, before, environment);
+    if (errors.length) invalid(errors);
+    invalidateSnapshot(root);
+    const result = await execStep(step, runOpt);
+    const after = currentInputs(root);
+    const changed = identityMismatch(before, after);
+    if (changed.length) invalid([`inputs changed while ${step.id} ran; result not recorded: ${changed.join("; ")}`]);
+    recordStep(root, meta.identity, result);
+    console.log(
+      `STEP ${step.id}: ${result.status.toUpperCase()} (step result for run ${runOpt}; not a gate verdict — use finalize)`,
+    );
+    process.exit(result.status === "passed" ? 0 : 1);
+  }
+
+  if (mode !== "run") usage(`unknown command ${JSON.stringify(mode)}`);
+  let steps: GateStep[];
+  const skip = list(values.skip as string | undefined);
+  try {
+    steps = selectSteps(GATE_STEPS, list(values.only as string | undefined), skip);
+  } catch (e) {
+    usage((e as Error).message);
+  }
+  const runId = runOpt ?? newRunId();
+  const before = currentInputs(root);
+  const { meta, errors } = beginOrJoinRun(root, runId, before, environment);
+  if (errors.length) invalid(errors);
+  const identity: RunIdentity = meta.identity;
+  invalidateSnapshot(root);
+  for (const step of steps) recordStep(root, identity, await execStep(step, runId));
   for (const id of skip) {
-    const s = GATE_STEPS.find((x) => x.id === id);
-    results.push({
+    const s = GATE_STEPS.find((x) => x.id === id) as GateStep;
+    recordStep(root, identity, {
       id,
-      title: s?.title ?? id,
+      title: s.title,
       status: "skipped",
       exitCode: null,
       durationMs: 0,
-      command: s?.command.join(" ") ?? "",
+      command: s.command.join(" "),
       log: null,
       reason: "skipped by --skip",
     });
   }
-  const run: GateRun = {
-    schema: "beast.gate-results/v1",
-    startedAt,
-    finishedAt: new Date().toISOString(),
-    commit: gitCommit(),
-    environment: { node: process.version, platform: `${process.platform}-${process.arch}`, ci: !!process.env.CI },
-    steps: results,
-  };
-  const merged = process.argv.includes("--merge") ? mergeRuns(readPrevious(), run) : run;
-  publish(merged);
-  // 1 = a step failed; 2 = steps were skipped (INCOMPLETE, never reported as a pass).
-  process.exit(results.some((r) => r.status === "failed") ? 1 : skip.length > 0 ? 2 : 0);
+  const changed = identityMismatch(before, currentInputs(root));
+  finalizeAndExit(runId, changed.length ? `inputs changed during the run: ${changed.join("; ")}` : undefined);
 }
 
 await main();

@@ -19,3 +19,19 @@ Chromium for Playwright 1.63.0 is preinstalled at `/opt/pw-browsers`; Lighthouse
 the same binary through `CHROME_PATH`, which the gate runner sets automatically.
 The GitHub MCP server could not connect through the environment proxy; `gh api` and git
 over HTTPS work.
+
+## L-5 · 2026-12-02 · A green gate was not proof of what it claimed (PR #1 review)
+Symptoms: merged reports took over another commit's identity; `--only` exited 0;
+readers trusted `JSON.parse` casts; the secret scan skipped the Git index; the design
+step scanned any process on its port; the engine launcher trusted PATH. Root cause:
+evidence was checked by shape and exit code of the last command, not bound to the inputs
+it describes. Detect earlier: for every check, write a black-box test that tries to make
+it report success without the property holding (`tests/regression/`).
+
+## L-6 · 2026-12-02 · Node fetch vs. the cloud proxy
+`fetch("https://api.github.com/…")` gets HTTP 403 from this environment's proxy while the
+`gh` CLI works; doctor uses `gh api` first. The npm registry is reachable with fetch.
+
+## L-7 · 2026-12-02 · Evidence needs `reports/` to be git-ignored
+The input digest includes untracked files; if `reports/` were tracked or not ignored,
+every published snapshot would make itself stale.

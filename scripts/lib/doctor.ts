@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statfsSync, statSync } from "nod
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { buildManifest, diffManifest, isClean, parseManifest } from "./integrity.ts";
+import { verifyTool } from "./pinned-tools.ts";
 import { checkAgentDocs, checkSkills } from "./skills.ts";
 
 export type Level = "ok" | "warn" | "fail";
@@ -91,9 +92,51 @@ function run(cmd: string, args: string[], cwd: string): { ok: boolean; out: stri
 }
 
 interface Lock {
-  impeccable: { tag: string; paths: string[]; manifest: string; engineVersion: string };
+  impeccable: { tag: string; paths: string[]; manifest: string };
   superpowers: { tag: string };
-  gitleaks: { version: string };
+}
+
+/** Required status checks that the default branch must enforce (see .github/rulesets/main.json). */
+export function missingRequiredChecks(rules: unknown, required: readonly string[]): string[] {
+  if (!Array.isArray(rules)) return [...required];
+  const have = new Set<string>();
+  for (const r of rules as { type?: string; parameters?: { required_status_checks?: { context?: string }[] } }[]) {
+    if (r.type === "required_status_checks")
+      for (const c of r.parameters?.required_status_checks ?? []) have.add(String(c.context));
+  }
+  return required.filter((c) => !have.has(c));
+}
+
+async function branchProtection(root: string): Promise<[string, Level, string, string?]> {
+  const remote = spawnSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" }).stdout.trim();
+  const slug = /github\.com[:/]([^/]+\/[^/.]+)/.exec(remote)?.[1];
+  if (!slug) return ["branch-protection", "warn", "No GitHub origin remote; merge controls not checked"];
+  const fix = "See docs/github-settings.md";
+  const judge = (rules: unknown): [string, Level, string, string?] => {
+    const missing = missingRequiredChecks(rules, ["Gate", "Self-test"]);
+    return missing.length
+      ? ["branch-protection", "warn", `main does not require status checks: ${missing.join(", ")}`, fix]
+      : ["branch-protection", "ok", "main requires the Gate and Self-test checks"];
+  };
+  // Prefer the gh CLI (it uses the environment's proxy and credentials), then plain HTTPS.
+  const gh = spawnSync("gh", ["api", `repos/${slug}/rules/branches/main`], { encoding: "utf8", timeout: 20_000 });
+  if (gh.status === 0) {
+    try {
+      return judge(JSON.parse(gh.stdout));
+    } catch {
+      /* fall through */
+    }
+  }
+  try {
+    const res = await fetch(`https://api.github.com/repos/${slug}/rules/branches/main`, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return ["branch-protection", "warn", `Cannot read rules for main (HTTP ${res.status})`, fix];
+    return judge(await res.json());
+  } catch (e) {
+    return ["branch-protection", "warn", `Cannot reach the GitHub API: ${(e as Error).message}`, fix];
+  }
 }
 
 export interface DoctorOptions {
@@ -166,16 +209,17 @@ export async function runDoctor(opts: DoctorOptions): Promise<CheckResult[]> {
     }
   }
 
-  // Gitleaks
-  const gl = join(root, "tools", "bin", "gitleaks");
-  if (!existsSync(gl)) add("gitleaks", "fail", "gitleaks not installed", "bash scripts/install-gitleaks.sh");
-  else {
-    const v = run(gl, ["version"], root);
+  // Pinned binaries: inspected only, never downloaded here (so --offline is truly offline).
+  for (const [id, name] of [
+    ["gitleaks", "gitleaks"],
+    ["impeccable-engine", "impeccable"],
+  ] as const) {
+    const v = verifyTool(root, name);
     add(
-      "gitleaks",
-      v.out === lock.gitleaks.version ? "ok" : "fail",
-      `gitleaks ${v.out} (pinned ${lock.gitleaks.version})`,
-      v.out === lock.gitleaks.version ? undefined : "rm tools/bin/gitleaks && bash scripts/install-gitleaks.sh",
+      id,
+      v.ok ? "ok" : "fail",
+      v.ok ? `${v.version} at tools/bin/${name} (sha256 and version match the pin)` : v.errors.join("; "),
+      v.ok ? undefined : `node scripts/tool.ts install ${name}`,
     );
   }
 
@@ -197,13 +241,6 @@ export async function runDoctor(opts: DoctorOptions): Promise<CheckResult[]> {
       );
     else add("impeccable", "ok", `Impeccable ${lock.impeccable.tag} vendored, integrity verified`);
   }
-  const engine = run("sh", [join(root, ".claude/skills/impeccable/scripts/impeccable"), "engine-probe"], root);
-  add(
-    "impeccable-engine",
-    engine.ok ? "ok" : opts.offline ? "warn" : "fail",
-    engine.ok ? engine.out : `Impeccable engine unavailable: ${engine.out.split("\n").at(-1) ?? ""}`,
-    engine.ok ? undefined : "Needs one-time network access to github.com (checksum-verified download)",
-  );
 
   // Superpowers is a harness plugin, not vendored: report what the harness provides.
   const roots = opts.pluginRoots ?? [join(homedir(), ".claude", "plugins"), join(homedir(), ".codex")];
@@ -240,6 +277,10 @@ export async function runDoctor(opts: DoctorOptions): Promise<CheckResult[]> {
   } catch {
     add("disk", "warn", "Cannot read free disk space");
   }
+
+  // Merge controls live in GitHub settings, not in the repository (docs/github-settings.md).
+  if (opts.offline) add("branch-protection", "warn", "Skipped (--offline)");
+  else add(...(await branchProtection(root)));
 
   // Network (registry needed for npm ci/audit)
   if (opts.offline) add("network", "warn", "Skipped (--offline); npm audit and installs need the registry");

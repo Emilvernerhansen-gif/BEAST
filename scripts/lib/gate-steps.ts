@@ -13,7 +13,7 @@ export const GATE_STEPS: readonly GateStep[] = [
     id: "skills",
     title: "Skill and agent-standard structure",
     command: ["node", "scripts/check-skills.ts"],
-    protects: "Skills load in Claude Code and Codex; AGENTS.md/CLAUDE.md contract intact",
+    protects: "Structure of skills, AGENTS.md and CLAUDE.md (structure validation only; harness loading is not tested)",
   },
   {
     id: "third-party",
@@ -40,10 +40,16 @@ export const GATE_STEPS: readonly GateStep[] = [
     protects: "Behaviour of gate, doctor, scorecard and integrity logic",
   },
   {
+    id: "regression",
+    title: "Black-box regression tests of the gate, evidence and tooling (real CLIs)",
+    command: ["npx", "--no-install", "vitest", "run", "--config", "tests/regression/vitest.config.ts"],
+    protects: "Reproduced review findings stay fixed: evidence identity, exit contract, scans, pinned binaries",
+  },
+  {
     id: "secrets",
-    title: "Gitleaks secret scan (history + working tree)",
+    title: "Gitleaks secret scan (history + index + working tree)",
     command: ["bash", "scripts/run-gitleaks.sh"],
-    protects: "No committed or staged credentials (ASVS 13.3.1)",
+    protects: "No credentials in history, the Git index or the working tree (ASVS 13.3.1)",
   },
   {
     id: "audit",
@@ -66,7 +72,7 @@ export const GATE_STEPS: readonly GateStep[] = [
   {
     id: "lighthouse",
     title: "Lighthouse CI budgets",
-    command: ["npx", "--no-install", "lhci", "autorun", "--config=lighthouserc.json"],
+    command: ["node", "scripts/run-lighthouse.ts"],
     protects: "Performance, accessibility, best-practice and SEO score floors",
   },
 ];

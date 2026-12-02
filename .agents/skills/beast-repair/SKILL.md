@@ -5,8 +5,8 @@ description: BEAST REPAIR workflow. Use when a gate step fails, a test breaks, a
 
 # BEAST REPAIR
 
-1. **Reproduce.** Run the failing step alone: `node scripts/gate.ts --only <step>` and
-   read `reports/gate/<step>.log`. If it only fails in CI, run `npm run doctor` and
+1. **Reproduce.** Run the failing step alone: `node scripts/gate.ts step <id> --run repair-1`
+   (exit 0 passed, 1 failed) and read `reports/gate/runs/repair-1/<id>.log`. If it only fails in CI, run `npm run doctor` and
    compare with the CI environment section of the job summary.
 2. **Find the root cause** with Superpowers `systematic-debugging`. No fix before the
    cause is understood and stated in one sentence.

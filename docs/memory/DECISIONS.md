@@ -46,3 +46,32 @@ CI and is visible in results. Reverse: `npx impeccable install` (re-review first
 ## D-9 · 2026-12-01 · No retries in Playwright, no MCP servers
 Retries hide flakiness (no test manipulation). All tooling is CLI; MCP servers would
 duplicate it.
+
+## D-10 · 2026-12-02 · Gate results are bound to a run identity; `--merge` removed
+Review of PR #1 (P1-1/2/3) showed results from one commit being reported under another
+and partial runs exiting 0. Results now carry run id + commit + input digest, are
+recorded per run and never merged across identities; one exit-code table for all entry
+points (0 PASS, 1 FAIL, 2 INCOMPLETE, 3 INVALID, 64 usage); CI uses `step`/`finalize`.
+Reverse: none recommended; the old behaviour produced false evidence.
+
+## D-11 · 2026-12-02 · Release policy in code, scorecard files validated
+P1-4: an empty scorecard was release eligible. The release policy (all gate steps) is
+defined in `scripts/scorecard.ts`, independent of the input file; an empty criteria list
+needs an explicit, attributed `noQualitativeCriteria` decision.
+
+## D-12 · 2026-12-02 · Pinned binaries only through `scripts/tool.ts`
+P1-7: the Impeccable launcher could execute an engine from an override, the user cache or
+PATH; gitleaks was trusted if present. Both now run only from `tools/bin` after SHA-256
+and version verification on every run. Reverse: none recommended.
+
+## D-13 · 2026-12-02 · Browser steps start and verify their own server
+P1-6: the design step scanned whatever answered on a fixed port. Design and Lighthouse
+now start the fixture on a free port, read the address from their own child and require
+its instance header. Playwright already refuses an occupied port (`reuseExistingServer: false`).
+
+## D-14 · 2026-12-02 · Merge/release controls documented, not applied by the agent
+P1-8: the token in this session has admin rights, but changing branch protection is an
+outward-facing setting that affects the owner's own merge flow. Ruleset templates, a
+CODEOWNERS file, a `Release gate` workflow and `docs/github-settings.md` are provided;
+applying a ruleset is the product owner's decision (single-maintainer limitation
+documented there). Self-test runs on every PR so it can be a required check.

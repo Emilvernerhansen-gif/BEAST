@@ -6,10 +6,25 @@
     "commit": "acb4cfe14470b1fdf51e855431af618d936b7db8",
     "released": "2026-11-14",
     "license": "Apache-2.0",
-    "engineVersion": "0.1.24",
     "method": "vendored copy of the per-harness skill builds (.claude/skills/impeccable, .agents/skills/impeccable); no hooks installed",
     "paths": [".claude/skills/impeccable", ".agents/skills/impeccable", "third_party/impeccable"],
-    "manifest": "third_party/impeccable.sha256"
+    "manifest": "third_party/impeccable.sha256",
+    "engine": {
+      "version": "0.1.24",
+      "releaseUrl": "https://github.com/pbakaus/impeccable/releases/download/engine-v0.1.24/",
+      "asset": {
+        "linux_x64": "impeccable-linux-x64",
+        "linux_arm64": "impeccable-linux-arm64",
+        "darwin_x64": "impeccable-darwin-x64",
+        "darwin_arm64": "impeccable-darwin-arm64"
+      },
+      "sha256": {
+        "linux_x64": "d317bd1be061fdc902c4dede7fdf1efd1f7744882fb511a1f962fcdc4eed5382",
+        "linux_arm64": "34ef563966cb95c1b36c450ee626c727266763579fc5e95a9aef280b74875080",
+        "darwin_x64": "970ce4d9fd38542b4f013acdcd8b4c5da36891a4c9e74c39915348fdaf601a1d",
+        "darwin_arm64": "f5cc3923ac93fe9ec0a01449eb3b8f03859dae08a81959e4415333c042bc2f80"
+      }
+    }
   },
   "superpowers": {
     "repository": "https://github.com/obra/superpowers",
@@ -29,6 +44,13 @@
       "linux_arm64": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
       "darwin_x64": "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709",
       "darwin_arm64": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
-    }
+    },
+    "binarySha256": {
+      "linux_x64": "88f91962aa2f93ac6ab281d553b9e125f5197bbbce38f9f2437f7299c32e5509",
+      "linux_arm64": "00e91bbe655bd7c47753e8cfe61cb76ea1a5d7e7702fe161ee40102b46b3823b",
+      "darwin_x64": "cee01fea7173f1b779dff188e1c26ecbcb4027d394acc573b23aaf0be260e291",
+      "darwin_arm64": "ba52fb1bfabbcde42f032afad3d6e0b19dff8ed105229a16e7caa338bbc0e84f"
+    },
+    "$comment": "sha256 = release archives (from the upstream checksums file); binarySha256 = the gitleaks binary inside each verified archive. Both are checked."
   }
 }

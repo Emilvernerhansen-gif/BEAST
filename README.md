@@ -25,7 +25,18 @@ npm run gate:self-test   # bevis at portene fejler på indførte fejl og består
 npm run scorecard        # produkt-scorecard
 ```
 
-Kræver Node 22 LTS. Alt andet installeres af `npm ci` og `scripts/install-gitleaks.sh`.
+Kræver Node 22 LTS og git. Resten installeres af:
+
+```bash
+npm ci
+npx --no-install playwright install --with-deps chromium   # browser (forudinstalleret i Claude Code cloud)
+node scripts/tool.ts install gitleaks
+node scripts/tool.ts install impeccable
+npm run doctor                                             # viser præcis hvad der mangler
+```
+
+Kvalitetsporten er først et merge-krav, når GitHub-indstillingerne i
+`docs/github-settings.md` er aktiveret.
 
 ## Indhold
 

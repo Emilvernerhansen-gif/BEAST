@@ -21,3 +21,20 @@ PR #1 is included.
 | AC-SC-1 | Scorecard separates objective gate results from qualitative assessments; qualitative scores need assessor/date/evidence and cannot override a failure | automated: `tests/unit/scorecard.test.ts` | vitest PASS | verified |
 | AC-SEC-1 | Security instructions map applicable OWASP ASVS v5.0.0 requirements to enforcement | inspection: `docs/security/asvs.md`; automated: e2e header/traversal tests, gitleaks, npm audit | gate PASS | verified (for the enforced items) |
 | AC-DOC-1 | BEAST DOCTOR diagnoses the real environment and exits non-zero on failures | automated: `tests/unit/doctor.test.ts`; manual run | `npm run doctor` → 12 OK, 0 fail; failed correctly on missing skills before they existed | verified |
+
+## Fixes for the PR #1 review (P1 findings)
+
+Black-box regression tests: `tests/regression/p1-reproductions.test.ts` (runs against
+`9ec6666` unchanged to show the failure) and `tests/regression/run-contract.test.ts`
+(new contract). Before/after outputs are in the pull request of `beast-pr1-p1-fixes`.
+
+| ID | Criterion | Method | Status |
+| --- | --- | --- | --- |
+| AC-EVID-1 | A result is evidence only for the run, commit and inputs it was produced under; merging across them is rejected | automated: `regression` step (P1-1, run-contract) | verified (see PR) |
+| AC-EVID-2 | Only a full PASS exits 0; partial runs have an explicit step contract | automated: `regression` (P1-2), unit `exit code contract` | verified (see PR) |
+| AC-EVID-3 | Summary and scorecard reject stale, inconsistent and missing evidence; interrupted runs leave no snapshot | automated: `regression` (P1-3, run-contract) | verified (see PR) |
+| AC-EVID-4 | Empty or invalid scorecards are never release evidence | automated: `regression` (P1-4), unit scorecard tests | verified (see PR) |
+| AC-SEC-2 | The secret scan covers the Git index | automated: `regression` (P1-5) | verified (see PR) |
+| AC-GATE-4 | Browser steps test their own server process and fail on bind/startup failure | automated: `regression` (P1-6), unit fixture-server tests | verified (see PR) |
+| AC-TP-3 | Only the pinned, checksum-verified gitleaks and engine binaries run | automated: `regression` (P1-7), unit pinned-tools tests | verified (see PR) |
+| AC-CI-2 | Merge and release controls are explicit and consistent with CI job names | automated: `regression` (P1-8); inspection: `docs/github-settings.md` | implemented; **not active** until the owner applies the ruleset |

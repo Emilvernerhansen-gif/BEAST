@@ -56,43 +56,56 @@ export function resolveRequestPath(root: string, urlPath: string): string | null
   return decoded.endsWith("/") ? join(target, "index.html") : target;
 }
 
-function send(res: ServerResponse, status: number, body: string, type = "text/plain; charset=utf-8"): void {
-  res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": type, "Cache-Control": "no-store" });
+function send(
+  res: ServerResponse,
+  status: number,
+  body: string,
+  extra: Readonly<Record<string, string>> = {},
+  type = "text/plain; charset=utf-8",
+): void {
+  res.writeHead(status, { ...SECURITY_HEADERS, ...extra, "Content-Type": type, "Cache-Control": "no-store" });
   res.end(body);
 }
 
-export async function handle(root: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handle(
+  root: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+  extra: Readonly<Record<string, string>> = {},
+): Promise<void> {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.setHeader("Allow", "GET, HEAD");
-    send(res, 405, "Method Not Allowed");
+    send(res, 405, "Method Not Allowed", extra);
     return;
   }
   const file = resolveRequestPath(root, req.url ?? "/");
   if (!file) {
-    send(res, 404, "Not Found");
+    send(res, 404, "Not Found", extra);
     return;
   }
   try {
     const info = await stat(file);
     if (!info.isFile()) {
-      send(res, 404, "Not Found");
+      send(res, 404, "Not Found", extra);
       return;
     }
     const body = await readFile(file);
     res.writeHead(200, {
       ...SECURITY_HEADERS,
+      ...extra,
       "Content-Type": MIME[extname(file).toLowerCase()] ?? "application/octet-stream",
       "Content-Length": body.length,
       "Cache-Control": "no-cache",
     });
     res.end(req.method === "HEAD" ? undefined : body);
   } catch {
-    send(res, 404, "Not Found");
+    send(res, 404, "Not Found", extra);
   }
 }
 
-export function createStaticServer(root: string): Server {
+/** `extra` headers are added to every response (used for the instance identity header). */
+export function createStaticServer(root: string, extra: Readonly<Record<string, string>> = {}): Server {
   return createServer((req, res) => {
-    handle(root, req, res).catch(() => send(res, 500, "Internal Server Error"));
+    handle(root, req, res, extra).catch(() => send(res, 500, "Internal Server Error", extra));
   });
 }

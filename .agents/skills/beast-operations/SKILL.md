@@ -20,8 +20,10 @@ description: BEAST OPERATIONS competency. Use for CI workflows, environment setu
 
 - `npm run doctor` (BEAST DOCTOR) is the first command in a new environment and the
   first diagnostic when something behaves differently between local and CI.
-- Tools that are not npm packages (gitleaks) are installed by script with a pinned
-  SHA-256 (`scripts/install-gitleaks.sh`).
+- Binaries that are not npm packages (gitleaks, the Impeccable engine) are installed and
+  run only through `scripts/tool.ts`, which verifies SHA-256 and version before every run.
+- Merge and release controls are GitHub settings (`docs/github-settings.md`); the
+  `Release gate` workflow enforces the scorecard before a release.
 
 ## Dependencies
 

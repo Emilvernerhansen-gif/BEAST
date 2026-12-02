@@ -51,10 +51,13 @@ Why not newer: 4.10.0–4.13.0 were all released less than 14 days before 2026-1
 
 Review notes (skill-v4.9.1):
 
-- **Engine binary.** `scripts/impeccable` is a POSIX launcher that downloads a platform
-  binary from the project's GitHub releases on first use into `~/.impeccable/bin/` and
-  verifies it against `scripts/engine-checksums.txt` (fails closed when no checksum).
-  Source of the engine is the Rust workspace in the same repository.
+- **Engine binary.** The vendored launcher `scripts/impeccable` can pick an engine from
+  `IMPECCABLE_BIN`, `~/.impeccable` or PATH after a text handshake only. BEAST therefore
+  never uses the launcher in the gate or doctor: `node scripts/tool.ts install impeccable`
+  downloads the platform binary of engine 0.1.24 into `tools/bin/impeccable`, verified
+  against the SHA-256 in `third_party/lock.json` (which must agree with the vendored
+  `engine-checksums.txt`), and `scripts/tool.ts run` re-verifies checksum and version
+  before every execution, with overrides refused and an isolated `IMPECCABLE_HOME`.
 - **Telemetry.** The engine sends anonymous pings (design-direction choices) and, when
   signed in to an Impeccable account, scan counts. Disabled for BEAST by
   `IMPECCABLE_NO_TELEMETRY=1` in `.claude/settings.json`, in the gate runner and in CI.
@@ -71,13 +74,14 @@ Review notes (skill-v4.9.1):
 | --- | --- |
 | Pin | 8.30.1 (released 2026-03-12), SHA-256 per platform in `third_party/lock.json` |
 | Licence | MIT |
-| Method | `scripts/install-gitleaks.sh` downloads the release archive and verifies the checksum before installing to `tools/bin/` (git-ignored). The GitHub Action is not used: it requires a licence key for organisation accounts. |
+| Method | `node scripts/tool.ts install gitleaks` downloads the release archive, verifies its SHA-256, extracts the binary, verifies the binary's own SHA-256 and installs it to `tools/bin/` (git-ignored). Every run re-verifies checksum and version. The GitHub Action is not used: it requires a licence key for organisation accounts. |
 
 ## Updating a pin
 
 1. Pick a release ≥ 14 days old. Read its changelog and diff for new network calls,
    hooks, downloads or licence changes.
 2. Update `third_party/lock.json` (tag, commit, date, engine version / checksums).
-3. Impeccable: `bash scripts/vendor-impeccable.sh`. Gitleaks: delete `tools/bin/gitleaks`
-   and run `bash scripts/install-gitleaks.sh`.
+3. Impeccable: `bash scripts/vendor-impeccable.sh`, and update `impeccable.engine` in the
+   lock from the new `engine-checksums.txt`. Gitleaks: update archive and binary
+   checksums. Then `node scripts/tool.ts install <name>`.
 4. `npm run gate` must PASS. Record the update in `docs/memory/DECISIONS.md`.

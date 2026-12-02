@@ -3,13 +3,15 @@ import { verdict } from "./results.ts";
 
 /**
  * A product scorecard keeps two kinds of evidence strictly apart:
- *  - objective: machine results from the quality gate (pass/fail, never edited by hand)
- *  - qualitative: human or agent judgements with a named assessor and evidence
- * Qualitative scores can never turn a failing objective verdict into a release.
+ *  - objective: machine results from the quality gate (validated snapshot, never edited by hand)
+ *  - qualitative: human or agent judgements with a named assessor, date and evidence
+ * Qualitative scores can never turn a failing or missing objective verdict into a release.
  */
+export const DIMENSIONS = ["product", "design", "engineering", "quality", "operations"] as const;
+
 export interface QualitativeItem {
   id: string;
-  dimension: "product" | "design" | "engineering" | "quality" | "operations";
+  dimension: (typeof DIMENSIONS)[number];
   criterion: string;
   /** 1 (poor) to 5 (excellent); null = not yet assessed. */
   score: number | null;
@@ -18,25 +20,46 @@ export interface QualitativeItem {
   date: string | null;
 }
 
+/** An explicit, attributable product decision that this product has no qualitative criteria. */
+export interface NoQualitativeApproval {
+  approvedBy: string;
+  date: string;
+  reason: string;
+}
+
 export interface ScorecardInput {
   schema: "beast.scorecard/v1";
   product: string;
-  /** Gate steps that must pass for this product. */
+  /** Gate steps that must pass; must include every step the release policy requires. */
   requiredSteps: string[];
-  /** Minimum acceptable qualitative score per item (default 3). */
+  /** Minimum acceptable qualitative score per item (integer 1-5, default 3). */
   qualitativeFloor?: number;
   qualitative: QualitativeItem[];
+  noQualitativeCriteria?: NoQualitativeApproval;
+}
+
+/**
+ * Release policy, defined in code and reviewed via CODEOWNERS, independent of any
+ * scorecard file: a release needs the complete gate.
+ */
+export interface ReleasePolicy {
+  requiredSteps: readonly string[];
 }
 
 export interface ScorecardReport {
   product: string;
-  objectiveVerdict: Verdict;
+  objectiveVerdict: Verdict | "INVALID";
+  inputErrors: string[];
+  evidenceErrors: string[];
   qualitativeIssues: string[];
   unassessed: string[];
   belowFloor: string[];
   releaseEligible: boolean;
   markdown: string;
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
 export function validateQualitative(items: readonly QualitativeItem[]): string[] {
   const issues: string[] = [];
@@ -53,33 +76,116 @@ export function validateQualitative(items: readonly QualitativeItem[]): string[]
   return issues;
 }
 
-export function buildScorecard(input: ScorecardInput, gate: GateRun | null): ScorecardReport {
-  const floor = input.qualitativeFloor ?? 3;
-  const steps = gate?.steps ?? [];
-  const objectiveVerdict = gate ? verdict(steps, input.requiredSteps) : "INCOMPLETE";
-  const qualitativeIssues = validateQualitative(input.qualitative);
-  const unassessed = input.qualitative.filter((q) => q.score === null).map((q) => q.id);
-  const belowFloor = input.qualitative.filter((q) => q.score !== null && q.score < floor).map((q) => q.id);
-  const releaseEligible =
-    objectiveVerdict === "PASS" && qualitativeIssues.length === 0 && unassessed.length === 0 && belowFloor.length === 0;
+/** Runtime validation of a scorecard file against the known gate steps and the release policy. */
+export function validateScorecardInput(value: unknown, known: readonly string[], policy: ReleasePolicy): string[] {
+  if (!isObject(value)) return ["scorecard is not a JSON object"];
+  const errors: string[] = [];
+  if (value.schema !== "beast.scorecard/v1")
+    errors.push(`schema is ${JSON.stringify(value.schema ?? null)}, expected "beast.scorecard/v1"`);
+  if (!nonEmpty(value.product)) errors.push("product is missing");
+  if (!Array.isArray(value.requiredSteps) || value.requiredSteps.length === 0) {
+    errors.push("requiredSteps must be a non-empty list");
+  } else {
+    const seen = new Set<string>();
+    for (const s of value.requiredSteps) {
+      if (typeof s !== "string" || !known.includes(s)) errors.push(`requiredSteps: unknown step ${JSON.stringify(s)}`);
+      else if (seen.has(s)) errors.push(`requiredSteps: duplicate step "${s}"`);
+      seen.add(String(s));
+    }
+    const missing = policy.requiredSteps.filter((s) => !seen.has(s));
+    if (missing.length) errors.push(`requiredSteps omits steps the release policy requires: ${missing.join(", ")}`);
+  }
+  if (value.qualitativeFloor !== undefined) {
+    const f = value.qualitativeFloor;
+    if (typeof f !== "number" || !Number.isInteger(f) || f < 1 || f > 5)
+      errors.push("qualitativeFloor must be an integer 1-5");
+  }
+  if (!Array.isArray(value.qualitative)) errors.push("qualitative must be a list");
+  else {
+    if (value.qualitative.length === 0) {
+      const a = value.noQualitativeCriteria;
+      if (
+        !isObject(a) ||
+        !nonEmpty(a.approvedBy) ||
+        !nonEmpty(a.reason) ||
+        !nonEmpty(a.date) ||
+        Number.isNaN(Date.parse(String(a.date)))
+      ) {
+        errors.push(
+          "qualitative is empty: an explicit noQualitativeCriteria decision (approvedBy, date, reason) is required",
+        );
+      }
+    }
+    value.qualitative.forEach((q, i) => {
+      if (!isObject(q)) {
+        errors.push(`qualitative[${i}]: not an object`);
+        return;
+      }
+      if (!nonEmpty(q.id)) errors.push(`qualitative[${i}]: id is missing`);
+      if (!nonEmpty(q.criterion)) errors.push(`qualitative[${i}]: criterion is missing`);
+      if (!DIMENSIONS.includes(q.dimension as (typeof DIMENSIONS)[number]))
+        errors.push(`qualitative[${i}]: unknown dimension ${JSON.stringify(q.dimension)}`);
+      if (q.score !== null && typeof q.score !== "number")
+        errors.push(`qualitative[${i}]: score must be a number or null`);
+    });
+  }
+  return errors;
+}
 
-  const objRows = input.requiredSteps.map((id) => {
+export interface GateEvidence {
+  run: GateRun | null;
+  errors: string[];
+}
+
+export function buildScorecard(
+  raw: unknown,
+  gate: GateEvidence,
+  known: readonly string[],
+  policy: ReleasePolicy,
+): ScorecardReport {
+  const inputErrors = validateScorecardInput(raw, known, policy);
+  const input = (isObject(raw) ? raw : {}) as Partial<ScorecardInput>;
+  const required = Array.isArray(input.requiredSteps) ? input.requiredSteps.map(String) : [];
+  const qualitative = Array.isArray(input.qualitative)
+    ? (input.qualitative.filter(isObject) as unknown as QualitativeItem[])
+    : [];
+  const floor = typeof input.qualitativeFloor === "number" ? input.qualitativeFloor : 3;
+  const evidenceErrors = gate.run ? [] : gate.errors.length ? gate.errors : ["no gate evidence"];
+  const steps = gate.run?.steps ?? [];
+  const objectiveVerdict: Verdict | "INVALID" = gate.run
+    ? verdict(steps, [...new Set([...required, ...policy.requiredSteps])])
+    : "INVALID";
+  const qualitativeIssues = validateQualitative(qualitative);
+  const unassessed = qualitative.filter((q) => q.score === null).map((q) => q.id);
+  const belowFloor = qualitative.filter((q) => typeof q.score === "number" && q.score < floor).map((q) => q.id);
+  const releaseEligible =
+    inputErrors.length === 0 &&
+    evidenceErrors.length === 0 &&
+    objectiveVerdict === "PASS" &&
+    qualitativeIssues.length === 0 &&
+    unassessed.length === 0 &&
+    belowFloor.length === 0;
+
+  const objRows = required.map((id) => {
     const s = steps.find((x) => x.id === id);
     return `| ${id} | ${s ? s.status.toUpperCase() : "NOT RUN"} | ${s?.exitCode ?? "-"} | ${s?.log ?? "-"} |`;
   });
-  const qRows = input.qualitative.map(
+  const qRows = qualitative.map(
     (q) =>
       `| ${q.id} | ${q.dimension} | ${q.criterion} | ${q.score ?? "not assessed"} | ${q.assessor ?? "-"} | ${q.evidence ?? "-"} |`,
   );
+  const id = gate.run?.identity;
   const markdown = [
-    `# Scorecard: ${input.product}`,
+    `# Scorecard: ${typeof input.product === "string" ? input.product : "(invalid)"}`,
     "",
     `Release eligible: **${releaseEligible ? "YES" : "NO"}**`,
     "",
+    ...(inputErrors.length ? ["Invalid scorecard:", ...inputErrors.map((e) => `- ${e}`), ""] : []),
     "## A. Objective results (measured by the quality gate)",
     "",
-    `Gate verdict: **${objectiveVerdict}**${gate ? ` · commit \`${gate.commit ?? "unknown"}\` · ${gate.finishedAt}` : " · no gate results found"}`,
+    `Gate verdict: **${objectiveVerdict}**${id ? ` · commit \`${id.commit}\` · run \`${id.runId}\`` : ""}`,
     "",
+    ...(evidenceErrors.length ? ["Gate evidence rejected:", ...evidenceErrors.map((e) => `- ${e}`), ""] : []),
     "| Step | Result | Exit | Log |",
     "| --- | --- | --- | --- |",
     ...objRows,
@@ -88,6 +194,12 @@ export function buildScorecard(input: ScorecardInput, gate: GateRun | null): Sco
     "",
     `These are opinions with named assessors and evidence. They are never counted as test results. Floor: ${floor}/5.`,
     "",
+    ...(input.noQualitativeCriteria && qualitative.length === 0
+      ? [
+          `No qualitative criteria, by decision of ${input.noQualitativeCriteria.approvedBy} (${input.noQualitativeCriteria.date}): ${input.noQualitativeCriteria.reason}`,
+          "",
+        ]
+      : []),
     "| ID | Dimension | Criterion | Score | Assessor | Evidence |",
     "| --- | --- | --- | --- | --- | --- |",
     ...qRows,
@@ -97,8 +209,10 @@ export function buildScorecard(input: ScorecardInput, gate: GateRun | null): Sco
     ...(belowFloor.length ? [`Below floor: ${belowFloor.join(", ")}`, ""] : []),
   ].join("\n");
   return {
-    product: input.product,
+    product: typeof input.product === "string" ? input.product : "",
     objectiveVerdict,
+    inputErrors,
+    evidenceErrors,
     qualitativeIssues,
     unassessed,
     belowFloor,

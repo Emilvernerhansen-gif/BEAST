@@ -10,12 +10,14 @@ description: BEAST QUALITY competency. Use when writing tests, running or changi
 `npm run gate` runs these deterministic steps and judges each only by exit code
 (definitions in `scripts/lib/gate-steps.ts`, documentation in `docs/quality-gates.md`):
 
-skills · third-party · lint · typecheck · unit · secrets · audit · design · e2e · lighthouse
+skills · third-party · lint · typecheck · unit · regression · secrets · audit · design · e2e · lighthouse
 
-- Verdict **PASS** requires every step to run and pass. A skipped step makes the verdict
-  **INCOMPLETE**, never PASS.
+- Verdict **PASS** (exit 0) requires every step to run and pass for the exact commit and
+  inputs. Skipped or not run: **INCOMPLETE** (exit 2). Stale or inconsistent results:
+  **INVALID** (exit 3). Never report anything but a full PASS as passing.
+- Results are bound to a run identity and never merged across runs, commits or inputs.
 - Results: `reports/gate/results.json` (machine), `reports/gate/summary.md` (human),
-  one log per step.
+  `reports/gate/runs/<run-id>/` (per-step records and logs).
 
 ## Rules
 
@@ -30,3 +32,5 @@ skills · third-party · lint · typecheck · unit · secrets · audit · design
    results by `npm run scorecard`; the qualitative part needs assessor, date and evidence
    for every score. Qualitative scores never override an objective failure.
 5. **Evidence over assertion.** A verification claim quotes the command and the result.
+6. **Reproduce review findings as black-box tests** in `tests/regression/` before fixing
+   them, and show the test failing first.

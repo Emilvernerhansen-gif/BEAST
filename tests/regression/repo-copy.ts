@@ -112,6 +112,7 @@ export const GATE_IDS = [
   "lint",
   "typecheck",
   "unit",
+  "regression",
   "secrets",
   "audit",
   "design",

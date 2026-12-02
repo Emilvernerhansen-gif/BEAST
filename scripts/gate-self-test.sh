@@ -4,7 +4,13 @@
 #
 # Works on a throwaway copy of the repository (tracked + untracked, non-ignored
 # files, with node_modules and tools/bin symlinked), so the working tree is never
-# modified. Writes reports/gate-self-test.md in the real repository.
+# modified. Each step is run through the gate's step contract
+# (`gate.ts step <id> --run <id>`: exit 0 = step passed, 1 = step failed); any
+# other exit (usage, invalid evidence) counts as a broken gate, not a detection.
+#
+# Exit: 0 = every executed case OK; 1 = a gate misbehaved; 2 = INCOMPLETE (no case ran).
+# Report: reports/gate-self-test/<run-id>.md, published atomically as
+# reports/gate-self-test.md, so concurrent runs never overwrite each other's evidence.
 #
 #   bash scripts/gate-self-test.sh                 # all cases
 #   bash scripts/gate-self-test.sh lint secrets    # selected cases
@@ -12,7 +18,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 [ -d node_modules ] || { echo "self-test: run npm ci first" >&2; exit 1; }
-[ -x tools/bin/gitleaks ] || bash scripts/install-gitleaks.sh
+for t in gitleaks impeccable; do
+  node scripts/tool.ts verify "$t" 2>/dev/null || node scripts/tool.ts install "$t"
+done
+run_id="selftest-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -32,10 +41,10 @@ git -C "$copy" init -q
 git -C "$copy" -c user.name=self-test -c user.email=self-test@localhost add -A
 git -C "$copy" -c user.name=self-test -c user.email=self-test@localhost commit -q -m baseline
 
-report="$root/reports/gate-self-test.md"
-mkdir -p "$root/reports"
+mkdir -p "$root/reports/gate-self-test"
+report="$root/reports/gate-self-test/$run_id.md"
 {
-  echo "# Gate self-test"
+  echo "# Gate self-test \`$run_id\`"
   echo
   echo "Commit under test: \`$(git rev-parse HEAD 2>/dev/null || echo unknown)\` (plus uncommitted changes) · $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo
@@ -44,9 +53,11 @@ mkdir -p "$root/reports"
 } > "$report"
 
 failures=0
+executed=0
+omitted=()
 
-run_step() { # step -> exit code
-  (cd "$copy" && node scripts/gate.ts --only "$1" > "$work/$1.out" 2>&1) && return 0 || return $?
+run_step() { # step phase -> exit code under the step contract
+  (cd "$copy" && node scripts/gate.ts step "$1" --run "$run_id-$1-$2" > "$work/$1.out" 2>&1) && return 0 || return $?
 }
 
 # case <step> <description> <inject-fn> <repair-fn> <expected-regex>
@@ -56,13 +67,14 @@ case_run() {
   local step="$1" desc="$2" inject="$3" repair="$4" expect="$5" broken fixed reason verdict
   echo "── $step: $desc"
   "$inject"
-  if run_step "$step"; then broken=0; else broken=$?; fi
+  executed=$((executed + 1))
+  if run_step "$step" fault; then broken=0; else broken=$?; fi
   cp "$work/$step.out" "$work/$step.fault.out"
   "$repair"
-  if run_step "$step"; then fixed=0; else fixed=$?; fi
+  if run_step "$step" repaired; then fixed=0; else fixed=$?; fi
   # Strip ANSI colour codes, which some tools emit even with NO_COLOR.
   if sed 's/\x1b\[[0-9;]*m//g' "$work/$step.fault.out" | grep -Eq "$expect"; then reason="yes"; else reason="no"; fi
-  if [ "$broken" -ne 0 ] && [ "$fixed" -eq 0 ] && [ "$reason" = yes ]; then
+  if [ "$broken" -eq 1 ] && [ "$fixed" -eq 0 ] && [ "$reason" = yes ]; then
     verdict="OK"
   else
     verdict="BROKEN GATE"
@@ -92,8 +104,12 @@ inj_typecheck() { backup scripts/lib/scorecard.ts; sed -i 's/const floor = input
 fix_typecheck() { restore scripts/lib/scorecard.ts; }
 
 # A real logic regression: skipped steps counted as passing.
-inj_unit() { backup scripts/lib/results.ts; sed -i 's/if (s?.status !== "passed") return "INCOMPLETE";/if (!s) return "INCOMPLETE";/' "$copy/scripts/lib/results.ts"; }
+inj_unit() { backup scripts/lib/results.ts; sed -i 's/if (!s || !isPassed(s)) return "INCOMPLETE";/if (!s) return "INCOMPLETE";/' "$copy/scripts/lib/results.ts"; }
 fix_unit() { restore scripts/lib/results.ts; }
+
+# A real contract regression: INCOMPLETE mapped to exit code 0.
+inj_regression() { backup scripts/lib/results.ts; sed -i 's/INCOMPLETE: 2,/INCOMPLETE: 0,/' "$copy/scripts/lib/results.ts"; }
+fix_regression() { restore scripts/lib/results.ts; }
 
 # A GitHub token generated at runtime, so no secret is ever committed to this repo.
 inj_secrets() {
@@ -119,7 +135,7 @@ fix_lighthouse() { restore web/public/index.html; }
 
 # --- Run ---------------------------------------------------------------------
 
-all=(skills third-party lint typecheck unit secrets design e2e lighthouse)
+all=(skills third-party lint typecheck unit regression secrets design e2e lighthouse)
 selected=("$@")
 [ ${#selected[@]} -gt 0 ] || selected=("${all[@]}")
 
@@ -130,12 +146,13 @@ for step in "${selected[@]}"; do
     third-party) case_run third-party "vendored Impeccable SKILL.md tampered with" "inj_$fn" "fix_$fn" "changed: .claude/skills/impeccable/SKILL.md" ;;
     lint) case_run lint "\`any\`, \`var\` and \`==\` added" "inj_$fn" "fix_$fn" "noExplicitAny|noVar|noDoubleEquals" ;;
     typecheck) case_run typecheck "number assigned to a string variable" "inj_$fn" "fix_$fn" "TS2322" ;;
-    unit) case_run unit "verdict counts skipped steps as passed" "inj_$fn" "fix_$fn" "is INCOMPLETE, never PASS" ;;
+    unit) case_run unit "verdict counts skipped steps as passed" "inj_$fn" "fix_$fn" "is INCOMPLETE when a required step was skipped" ;;
+    regression) case_run regression "INCOMPLETE mapped to exit code 0" "inj_$fn" "fix_$fn" "a partial run \(--only\) does not exit 0" ;;
     secrets) case_run secrets "GitHub token in an uncommitted file" "inj_$fn" "fix_$fn" "leaks found: [1-9]" ;;
     design) case_run design "purple-blue gradient and Inter font" "inj_$fn" "fix_$fn" "ai-color-palette|overused-font" ;;
     e2e) case_run e2e "form input loses its label" "inj_$fn" "fix_$fn" "(label|select-name|aria-input-field-name):" ;;
     lighthouse) case_run lighthouse "title, lang and meta description removed" "inj_$fn" "fix_$fn" "categories\.(seo|accessibility) failure" ;;
-    audit) echo "── audit: not self-testable offline without a vulnerable package; see docs/quality-gates.md" ;;
+    audit) echo "── audit: no fault-injection case (would need a vulnerable package); counted as omitted"; omitted+=(audit) ;;
     *) echo "self-test: unknown case $step" >&2; exit 1 ;;
   esac
 done
@@ -146,10 +163,21 @@ done
   echo "installing a package with a known advisory. Its exit-code behaviour is npm's own."
 } >> "$report"
 
+{
+  echo
+  echo "Executed: $executed · OK: $((executed - failures)) · broken: $failures · omitted: ${#omitted[@]}${omitted[*]:+ (${omitted[*]})}"
+} >> "$report"
+tmp="$root/reports/.gate-self-test.md.$$"
+cp "$report" "$tmp" && mv "$tmp" "$root/reports/gate-self-test.md"
+
 echo
 cat "$report"
 if [ "$failures" -gt 0 ]; then
   echo "self-test: $failures gate(s) did not behave as required" >&2
   exit 1
 fi
-echo "self-test: every tested gate failed on its fault and passed after repair"
+if [ "$executed" -eq 0 ]; then
+  echo "self-test: INCOMPLETE: no case was executed" >&2
+  exit 2
+fi
+echo "self-test: every executed case failed on its fault (exit 1, expected reason) and passed after repair"

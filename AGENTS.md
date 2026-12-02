@@ -37,7 +37,8 @@ add harness details; they never override this file.
 
 A change is done only when all of these hold:
 
-- `npm run gate` reports **PASS** (every step run, none skipped) locally or in CI.
+- `npm run gate` reports **PASS** (every step run, none skipped) for the exact commit and
+  inputs, locally or in CI. Exit codes and evidence rules: `docs/quality-gates.md`.
 - Each acceptance criterion it touches has recorded evidence (`docs/acceptance/`).
 - The scorecard's objective part is generated from gate results, never typed by hand
   (`docs/scorecard.md`).
@@ -59,15 +60,17 @@ A change is done only when all of these hold:
 | `docs/acceptance/` | Acceptance criteria with verification method and evidence |
 | `docs/security/asvs.md` | Security instructions mapped to OWASP ASVS v5.0.0 |
 | `third_party/` | Pin lock, licences and integrity manifest for vendored code |
-| `.github/workflows/` | CI quality gate and gate self-test |
+| `.github/workflows/` | CI quality gate, gate self-test, release gate |
+| `docs/github-settings.md` | Repository settings that make the gate a merge requirement |
 
 ## 5. Commands
 
 ```bash
 npm ci                      # install exact pinned dependencies
 npm run doctor              # BEAST DOCTOR: diagnose this environment
-npm run gate                # full quality gate → reports/gate/{results.json,summary.md}
-node scripts/gate.ts --only lint,unit   # subset while iterating (not a PASS)
+npm run gate                # full quality gate → reports/gate/{results.json,summary.md}; exit 0 only on PASS
+node scripts/gate.ts --only lint,unit   # subset while iterating: exit 2 INCOMPLETE, never a PASS
+node scripts/tool.ts install gitleaks   # pinned, checksum-verified binaries (also: impeccable)
 npm run gate:self-test      # prove each gate fails on an injected fault and passes after repair
 npm run scorecard           # scorecard from gate results + scorecards/foundation.json
 ```

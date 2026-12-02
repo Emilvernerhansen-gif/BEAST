@@ -71,3 +71,16 @@ describe("runDoctor", () => {
     expect(byId.network?.level).toBe("warn");
   }, 60_000);
 });
+
+describe("missingRequiredChecks", () => {
+  it("lists required checks that the branch rules do not enforce", async () => {
+    const { missingRequiredChecks } = await import("../../scripts/lib/doctor.ts");
+    expect(missingRequiredChecks([], ["Gate", "Self-test"])).toEqual(["Gate", "Self-test"]);
+    expect(missingRequiredChecks(null, ["Gate"])).toEqual(["Gate"]);
+    const rules = [
+      { type: "deletion" },
+      { type: "required_status_checks", parameters: { required_status_checks: [{ context: "Gate" }] } },
+    ];
+    expect(missingRequiredChecks(rules, ["Gate", "Self-test"])).toEqual(["Self-test"]);
+  });
+});
