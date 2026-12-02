@@ -21,11 +21,10 @@ instructions, two CI workflows plus Dependabot, and a minimal gate fixture page 
 | Gate self-test | `npm run gate:self-test` | 9/9 steps failed on their injected fault **with the expected reason** and passed after repair |
 | Environment | `npm run doctor` | 12 OK, 0 warnings, 0 failures |
 | Superpowers | `diff -r` installed plugin vs tag v7.0.2 | `skills/` and `hooks/` identical |
+| CI on GitHub (PR #1, commit `aa673fd`) | `Quality gate` run 46776431228, `Gate self-test` run 46776430922 | both success; all 10 gate steps and the verdict step green on ubuntu-24.04 |
 
 ## Not verified
 
-- GitHub Actions workflows have not run yet (they run when the pull request is opened);
-  until then their YAML is only syntax-checked locally.
 - The `audit` step has no injected-fault proof (would require installing a vulnerable
   package). It is plain `npm audit --audit-level=high`.
 - Loading the BEAST skills inside a live **Codex** session (structure is checked; actual

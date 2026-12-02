@@ -1,8 +1,8 @@
 # Phase 1 — Production foundation: acceptance criteria
 
 Format: `docs/acceptance/README.md`. Evidence was recorded in the cloud session that built
-the foundation (Node 22.23.5, linux-x64) on 2026-12-01/02; CI evidence is added once the
-workflows have run on GitHub.
+the foundation (Node 22.23.5, linux-x64) on 2026-12-01/02; CI evidence from GitHub Actions on
+PR #1 is included.
 
 | ID | Criterion | Method | Evidence | Status |
 | --- | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ workflows have run on GitHub.
 | AC-GATE-1 | Gate runs Biome, TypeScript, Vitest, Gitleaks, npm audit, Impeccable detector, Playwright + axe-core and Lighthouse CI, judged by exit code | automated: `npm run gate` | 10/10 PASS on 2026-12-02 | verified |
 | AC-GATE-2 | A skipped step can never produce PASS | automated: unit tests `verdict` / `renderSummary` | `npx vitest run` PASS | verified |
 | AC-GATE-3 | Every gate step except `audit` fails on an injected fault (for the expected reason) and passes after repair | automated: `npm run gate:self-test` | 9/9 OK on 2026-12-02 (skills, third-party, lint, typecheck, unit, secrets, design, e2e, lighthouse) | verified; `audit` **not verified** by fault injection |
-| AC-CI-1 | CI workflows use read-only permissions, timeouts, concurrency and SHA-pinned actions, and publish results | inspection: `.github/workflows/` | — | implemented; **not verified on GitHub** until the PR runs |
+| AC-CI-1 | CI workflows use read-only permissions, timeouts, concurrency and SHA-pinned actions, and publish results | inspection: `.github/workflows/`; automated: Actions runs | PR #1 @ `aa673fd`: Quality gate run 46776431228 success (10/10 steps + verdict), Gate self-test run 46776430922 success | verified |
 | AC-SC-1 | Scorecard separates objective gate results from qualitative assessments; qualitative scores need assessor/date/evidence and cannot override a failure | automated: `tests/unit/scorecard.test.ts` | vitest PASS | verified |
 | AC-SEC-1 | Security instructions map applicable OWASP ASVS v5.0.0 requirements to enforcement | inspection: `docs/security/asvs.md`; automated: e2e header/traversal tests, gitleaks, npm audit | gate PASS | verified (for the enforced items) |
 | AC-DOC-1 | BEAST DOCTOR diagnoses the real environment and exits non-zero on failures | automated: `tests/unit/doctor.test.ts`; manual run | `npm run doctor` → 12 OK, 0 fail; failed correctly on missing skills before they existed | verified |
