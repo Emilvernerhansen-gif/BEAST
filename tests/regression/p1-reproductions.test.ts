@@ -3,7 +3,17 @@
 // asserts the SAFE outcome. They only use command-line surface that already existed at
 // 9ec6666, so the same file can be run against that commit to show it failing.
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -243,8 +253,10 @@ describe("P1-7 only the pinned, checksum-verified binaries run", () => {
 
   it("the secrets step and doctor reject a gitleaks binary that does not match the pin", async () => {
     const c = fresh("copy");
-    const realBinary = join(process.cwd(), "tools", "bin", "gitleaks");
-    const before = existsSync(realBinary) ? readFileSync(realBinary) : null;
+    // Before tampering: the copy's tools must be real files inside the copy.
+    const bin = join(c.dir, "tools", "bin");
+    expect(realpathSync(bin)).toBe(join(realpathSync(c.dir), "tools", "bin"));
+    expect(lstatSync(join(bin, "gitleaks")).isSymbolicLink()).toBe(false);
     rmSync(join(c.dir, "tools", "bin", "gitleaks"), { force: true });
     fakeBinary(join(c.dir, "tools", "bin"), "gitleaks", '[ "$1" = version ] && echo 8.30.1\nexit 0');
     const scan = await run(c.dir, "bash", ["scripts/run-gitleaks.sh"]);
@@ -252,8 +264,6 @@ describe("P1-7 only the pinned, checksum-verified binaries run", () => {
     const doc = await run(c.dir, "node", ["scripts/doctor.ts", "--json", "--offline"]);
     const results = JSON.parse(doc.out.slice(doc.out.indexOf("["))) as { id: string; level: string }[];
     expect(results.find((x) => x.id === "gitleaks")?.level).toBe("fail");
-    // The tamper must stay inside the copy.
-    if (before) expect(readFileSync(realBinary).equals(before)).toBe(true);
   }, 120_000);
 });
 

@@ -47,5 +47,9 @@ Patterns now have no trailing slash; `tools/impeccable-home` is ignored too.
 ## L-9 · 2026-12-02 · A tamper test wrote through a symlink into the real tool
 In the self-test copy `tools/bin` is a symlink; the regression helper copied it as a link,
 so the fake-gitleaks test overwrote the real `tools/bin/gitleaks`. The next gate run
-caught it immediately (sha256 mismatch → `secrets` FAIL). The helper now dereferences,
-and the test asserts the real binary is unchanged. Recovery: `node scripts/tool.ts install gitleaks`.
+caught it immediately (sha256 mismatch → `secrets` FAIL). A first fix with
+`cpSync({ dereference: true })` did not help: Node only dereferences the top-level source,
+not nested links, and an "unchanged afterwards" assertion was masked because the
+fault run fails on purpose. The helper now copies file by file following links, and the
+test asserts *before* tampering that the copy's tools are real files inside the copy.
+Recovery: `node scripts/tool.ts install gitleaks`.

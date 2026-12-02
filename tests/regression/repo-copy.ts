@@ -4,11 +4,11 @@ import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readlinkSync,
   rmSync,
   statSync,
@@ -53,8 +53,9 @@ export function makeCopy(tools: "link" | "copy" = "link"): Copy {
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   if (existsSync(join(root, "tools"))) {
     if (tools === "link") symlinkSync(join(root, "tools"), join(dir, "tools"));
-    // Dereference: a tamper test must never write through a link into the real tools.
-    else cpSync(join(root, "tools"), join(dir, "tools"), { recursive: true, dereference: true });
+    // Real copies of every file: a tamper test must never write through a link into the
+    // real tools (cpSync's `dereference` does not follow nested links).
+    else copyFollowingLinks(join(root, "tools"), join(dir, "tools"));
   }
   const git = (...args: string[]): string => {
     const r = spawnSync("git", [...GIT_ID, ...args], { cwd: dir, encoding: "utf8" });
@@ -69,6 +70,17 @@ export function makeCopy(tools: "link" | "copy" = "link"): Copy {
   };
   commit("baseline");
   return { dir, git, commit, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+function copyFollowingLinks(src: string, dest: string): void {
+  const st = statSync(src);
+  if (st.isDirectory()) {
+    mkdirSync(dest, { recursive: true });
+    for (const name of readdirSync(src)) copyFollowingLinks(join(src, name), join(dest, name));
+  } else if (st.isFile()) {
+    copyFileSync(src, dest);
+    chmodSync(dest, st.mode & 0o777);
+  }
 }
 
 function isLink(p: string): boolean {
