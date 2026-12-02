@@ -1,0 +1,18 @@
+# Gitleaks configuration: the default ruleset plus path exclusions for
+# generated or third-party content that is integrity-checked separately.
+title = "BEAST gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated output and dependency trees (not source)"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)reports/''',
+  '''(^|/)tools/bin/''',
+  '''(^|/)\.lighthouseci/''',
+  '''(^|/)test-results/''',
+  '''(^|/)playwright-report/''',
+  '''(^|/)coverage/''',
+]

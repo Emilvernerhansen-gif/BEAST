@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="da">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BEAST · kvalitetsport-fixture</title>
+    <meta name="description" content="Referenceside som BEAST's browserbaserede kvalitetsporte (Playwright, axe-core, Lighthouse CI) kører imod." />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Spring til indhold</a>
+    <header>
+      <p class="mark">BEAST</p>
+    </header>
+    <main id="main">
+      <h1>Kvalitetsport-fixture</h1>
+      <p>
+        Denne side er ikke et produkt. Den er det mindste reelle overflade, som de browserbaserede
+        kvalitetsporte kører imod, så det kan bevises, at portene fanger fejl. Den erstattes af det
+        første rigtige produkt.
+      </p>
+      <form id="check" novalidate>
+        <label for="name">Navn</label>
+        <input id="name" name="name" type="text" autocomplete="name" required maxlength="80" />
+        <button type="submit">Send</button>
+        <p id="result" role="status" aria-live="polite"></p>
+      </form>
+    </main>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

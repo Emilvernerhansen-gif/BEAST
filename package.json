@@ -1,0 +1,39 @@
+{
+  "name": "beast",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BEAST production foundation: working standard, skills and deterministic quality gates.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0 <23",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "doctor": "node scripts/doctor.ts",
+    "gate": "node scripts/gate.ts",
+    "gate:self-test": "bash scripts/gate-self-test.sh",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "e2e": "playwright test",
+    "lhci": "lhci autorun --config=lighthouserc.json",
+    "secrets": "bash scripts/run-gitleaks.sh",
+    "skills:check": "node scripts/check-skills.ts",
+    "scorecard": "node scripts/scorecard.ts",
+    "serve": "node web/server.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@biomejs/biome": "2.6.8",
+    "@lhci/cli": "0.16.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.19.1",
+    "@vitest/coverage-v8": "5.1.0",
+    "playwright-core": "1.63.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

@@ -1,0 +1,20 @@
+# Changes to the controls themselves need the code owner's review once the branch
+# ruleset (.github/rulesets/main.json, see docs/github-settings.md) is active.
+# Workflows, gate policy, gate code, integrity files, standards and skills:
+/.github/                @Emilvernerhansen-gif
+/scripts/                @Emilvernerhansen-gif
+/tests/                  @Emilvernerhansen-gif
+/third_party/            @Emilvernerhansen-gif
+/scorecards/             @Emilvernerhansen-gif
+/AGENTS.md               @Emilvernerhansen-gif
+/CLAUDE.md               @Emilvernerhansen-gif
+/.agents/                @Emilvernerhansen-gif
+/.claude/                @Emilvernerhansen-gif
+/package.json            @Emilvernerhansen-gif
+/package-lock.json       @Emilvernerhansen-gif
+/biome.json              @Emilvernerhansen-gif
+/tsconfig.json           @Emilvernerhansen-gif
+/vitest.config.ts        @Emilvernerhansen-gif
+/playwright.config.ts    @Emilvernerhansen-gif
+/lighthouserc.json       @Emilvernerhansen-gif
+/.gitleaks.toml          @Emilvernerhansen-gif

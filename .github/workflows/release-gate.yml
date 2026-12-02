@@ -1,0 +1,57 @@
+name: Release gate
+
+# The controlled release step. Run manually on the exact commit to be released.
+# It enforces the full gate AND the scorecard's release policy (exit codes not ignored).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-gate-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  IMPECCABLE_NO_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
+  RUN_ID: release-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  release:
+    name: Release eligibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install pinned dependencies and tools
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          node scripts/tool.ts install gitleaks
+          node scripts/tool.ts install impeccable
+      - name: Full quality gate (exit 0 only on PASS)
+        run: node scripts/gate.ts --run "$RUN_ID"
+      - name: Release scorecard (exit 0 only if release eligible)
+        run: node scripts/scorecard.ts scorecards/foundation.json
+      - name: Job summary
+        if: ${{ !cancelled() }}
+        run: |
+          cat reports/gate/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+          cat reports/scorecard-foundation.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-gate-reports
+          path: reports/
+          retention-days: 90
+          if-no-files-found: warn

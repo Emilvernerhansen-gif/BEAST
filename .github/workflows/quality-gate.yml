@@ -1,0 +1,111 @@
+name: Quality gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: read the code, nothing else. No secrets are used.
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  IMPECCABLE_NO_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
+  # Every step result is bound to this run (and to the commit and inputs). Results of
+  # other runs, attempts or commits are rejected at finalize.
+  RUN_ID: gh-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  gate:
+    # This job name is the required status check "Gate" (.github/rulesets/main.json).
+    name: Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the full history
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install pinned dependencies and tools
+        id: install
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          node scripts/tool.ts install gitleaks
+          node scripts/tool.ts install impeccable
+
+      - name: BEAST DOCTOR
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/doctor.ts
+
+      # Step contract: exit 0 = this step passed, 1 = failed, 3 = identity mismatch.
+      # All steps run even after a failure so the summary is complete; the verdict
+      # comes only from finalize.
+      - name: "Gate: skills"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step skills --run "$RUN_ID"
+      - name: "Gate: third-party"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step third-party --run "$RUN_ID"
+      - name: "Gate: lint"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step lint --run "$RUN_ID"
+      - name: "Gate: typecheck"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step typecheck --run "$RUN_ID"
+      - name: "Gate: unit"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step unit --run "$RUN_ID"
+      - name: "Gate: regression"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step regression --run "$RUN_ID"
+      - name: "Gate: secrets"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step secrets --run "$RUN_ID"
+      - name: "Gate: audit"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step audit --run "$RUN_ID"
+      - name: "Gate: design"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step design --run "$RUN_ID"
+      - name: "Gate: e2e"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step e2e --run "$RUN_ID"
+      - name: "Gate: lighthouse"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts step lighthouse --run "$RUN_ID"
+
+      - name: Verdict (finalize run, exit 0 only on PASS)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/gate.ts finalize --run "$RUN_ID"
+
+      # Not a release check: qualitative items may still be unassessed on a PR.
+      # The release policy is enforced by the "Release gate" workflow.
+      - name: Scorecard preview (informational)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          status=0
+          node scripts/scorecard.ts scorecards/foundation.json > /dev/null || status=$?
+          { echo; echo "Scorecard preview (not a release decision), exit $status:"; cat reports/scorecard-foundation.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-gate-reports
+          path: reports/
+          retention-days: 14
+          if-no-files-found: warn

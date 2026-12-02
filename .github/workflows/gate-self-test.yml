@@ -1,0 +1,56 @@
+name: Gate self-test
+
+# Proves every gate step fails on an injected fault and passes after repair.
+# Runs on EVERY pull request (no path filter): it is a required status check, and a
+# path-filtered required check never reports.
+on:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-self-test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  IMPECCABLE_NO_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
+
+jobs:
+  self-test:
+    # This job name is the required status check "Self-test" (.github/rulesets/main.json).
+    name: Self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install pinned dependencies and tools
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          node scripts/tool.ts install gitleaks
+          node scripts/tool.ts install impeccable
+      - name: Run self-test
+        run: bash scripts/gate-self-test.sh
+      - name: Job summary
+        if: ${{ !cancelled() }}
+        run: '[ -f reports/gate-self-test.md ] && cat reports/gate-self-test.md >> "$GITHUB_STEP_SUMMARY" || true'
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-self-test
+          path: reports/gate-self-test/
+          retention-days: 14
+          if-no-files-found: warn

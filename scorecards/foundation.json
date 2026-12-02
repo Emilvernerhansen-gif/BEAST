@@ -1,0 +1,47 @@
+{
+  "schema": "beast.scorecard/v1",
+  "product": "BEAST foundation (phase 1)",
+  "requiredSteps": [
+    "skills",
+    "third-party",
+    "lint",
+    "typecheck",
+    "unit",
+    "regression",
+    "secrets",
+    "audit",
+    "design",
+    "e2e",
+    "lighthouse"
+  ],
+  "qualitativeFloor": 3,
+  "qualitative": [
+    {
+      "id": "Q-PROD-1",
+      "dimension": "product",
+      "criterion": "The working standard is understandable to a non-technical product owner",
+      "score": null,
+      "assessor": null,
+      "evidence": null,
+      "date": null
+    },
+    {
+      "id": "Q-ENG-1",
+      "dimension": "engineering",
+      "criterion": "Independent code review (Codex) found no blocking defects in the foundation",
+      "score": null,
+      "assessor": null,
+      "evidence": null,
+      "date": null
+    },
+    {
+      "id": "Q-OPS-1",
+      "dimension": "operations",
+      "criterion": "CI results on GitHub are readable and actionable from the PR page",
+      "score": null,
+      "assessor": null,
+      "evidence": null,
+      "date": null
+    }
+  ]
+}
