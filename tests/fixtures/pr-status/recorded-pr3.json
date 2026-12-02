@@ -1,0 +1,129 @@
+{
+  "$comment": "Real GitHub REST responses for Emilvernerhansen-gif/BEAST PR #3, recorded 2026-12-02 with gh api (GET), trimmed to the fields BEAST PR-STATUS reads. Test situations are derived from this baseline.",
+  "pull": {
+    "base": { "ref": "main", "sha": "d6c7d17be72c5fb10e13d5b6a306d1de554a2032" },
+    "draft": false,
+    "head": {
+      "ref": "beast-pr2-recheck-fixes",
+      "repo": { "full_name": "Emilvernerhansen-gif/BEAST" },
+      "sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8"
+    },
+    "merge_commit_sha": "f8f0cf188a92700773eb59bdffe6fa930ee6a87f",
+    "mergeable": null,
+    "mergeable_state": "unknown",
+    "merged": true,
+    "number": 3,
+    "state": "closed"
+  },
+  "reviews": [],
+  "rules": [
+    { "parameters": null, "type": "deletion" },
+    { "parameters": null, "type": "non_fast_forward" },
+    {
+      "parameters": {
+        "allowed_merge_methods": ["merge", "squash", "rebase"],
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_extra_approval_for_unattributed_changes": true,
+        "require_last_push_approval": false,
+        "required_approving_review_count": 0,
+        "required_review_thread_resolution": true,
+        "required_reviewers": []
+      },
+      "type": "pull_request"
+    },
+    {
+      "parameters": {
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          { "context": "Gate", "integration_id": 15368 },
+          { "context": "Self-test", "integration_id": 15368 }
+        ],
+        "strict_required_status_checks_policy": true
+      },
+      "type": "required_status_checks"
+    }
+  ],
+  "branch": { "name": "main", "protected": true },
+  "runs": {
+    "total_count": 2,
+    "workflow_runs": [
+      {
+        "conclusion": "success",
+        "event": "pull_request",
+        "head_branch": "beast-pr2-recheck-fixes",
+        "head_repository": { "full_name": "Emilvernerhansen-gif/BEAST" },
+        "head_sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8",
+        "id": 46882767405,
+        "name": "Quality gate",
+        "path": ".github/workflows/quality-gate.yml",
+        "pull_requests": [],
+        "run_attempt": 1,
+        "run_number": 8,
+        "status": "completed"
+      },
+      {
+        "conclusion": "success",
+        "event": "pull_request",
+        "head_branch": "beast-pr2-recheck-fixes",
+        "head_repository": { "full_name": "Emilvernerhansen-gif/BEAST" },
+        "head_sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8",
+        "id": 46882767201,
+        "name": "Gate self-test",
+        "path": ".github/workflows/gate-self-test.yml",
+        "pull_requests": [],
+        "run_attempt": 1,
+        "run_number": 8,
+        "status": "completed"
+      }
+    ]
+  },
+  "jobs": {
+    "46882767405": {
+      "jobs": [
+        {
+          "check_run_url": "https://api.github.com/repos/Emilvernerhansen-gif/BEAST/check-runs/143465890617",
+          "conclusion": "success",
+          "head_sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8",
+          "id": 143465890617,
+          "name": "Gate",
+          "run_id": 46882767405,
+          "status": "completed"
+        }
+      ],
+      "total_count": 1
+    },
+    "46882767201": {
+      "jobs": [
+        {
+          "check_run_url": "https://api.github.com/repos/Emilvernerhansen-gif/BEAST/check-runs/143465889666",
+          "conclusion": "success",
+          "head_sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8",
+          "id": 143465889666,
+          "name": "Self-test",
+          "run_id": 46882767201,
+          "status": "completed"
+        }
+      ],
+      "total_count": 1
+    }
+  },
+  "checkRuns": {
+    "143465890617": {
+      "app": { "id": 15368, "slug": "github-actions" },
+      "conclusion": "success",
+      "head_sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8",
+      "id": 143465890617,
+      "name": "Gate",
+      "status": "completed"
+    },
+    "143465889666": {
+      "app": { "id": 15368, "slug": "github-actions" },
+      "conclusion": "success",
+      "head_sha": "92dc3d62f1c4935e8a90dffb26eb3e534cb661a8",
+      "id": 143465889666,
+      "name": "Self-test",
+      "status": "completed"
+    }
+  }
+}

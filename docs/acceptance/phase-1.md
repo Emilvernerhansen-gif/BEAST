@@ -37,7 +37,7 @@ Black-box regression tests: `tests/regression/p1-reproductions.test.ts` (runs ag
 | AC-SEC-2 | The secret scan covers the Git index | automated: `regression` (P1-5) | verified (see PR) |
 | AC-GATE-4 | Browser steps test their own server process and fail on bind/startup failure | automated: `regression` (P1-6), unit fixture-server tests | verified (see PR) |
 | AC-TP-3 | Only the pinned, checksum-verified gitleaks and engine binaries run | automated: `regression` (P1-7), unit pinned-tools tests | verified (see PR) |
-| AC-CI-2 | Merge and release controls are explicit and consistent with CI job names | automated: `regression` (P1-8); inspection: `docs/github-settings.md` | implemented; **OPEN — not active** until the owner applies the ruleset |
+| AC-CI-2 | Merge and release controls are explicit and consistent with CI job names | automated: `regression` (P1-8); inspection: `docs/github-settings.md` | implemented; **active since 2026-12-02** (activated by the owner; `npm run doctor` → branch-protection OK) |
 
 ## Fixes for the re-check of PR #2 (open findings at `3794c85`)
 
