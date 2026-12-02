@@ -75,3 +75,26 @@ outward-facing setting that affects the owner's own merge flow. Ruleset template
 CODEOWNERS file, a `Release gate` workflow and `docs/github-settings.md` are provided;
 applying a ruleset is the product owner's decision (single-maintainer limitation
 documented there). Self-test runs on every PR so it can be a required check.
+
+## D-15 · 2026-12-02 · Gate runs are immutable and superseded runs cannot publish
+Re-check of PR #2 (R1): reusing a completed run id produced PASS from a partial run, and
+an older run could publish after a newer one started. Run ids are single-use for gate
+runs, finalize seals, steps are recorded once, and a `current-run` pointer plus an
+exclusive lock decide who may record and publish.
+
+## D-16 · 2026-12-02 · Release policy per approved profile, including mandatory criteria
+R2: the foundation's qualitative criteria are fixed in `scripts/lib/release-policy.ts`
+(id, dimension, exact wording). The profile is the scorecard's file name; a file without
+an approved profile is rejected.
+
+## D-17 · 2026-12-02 · Browser steps use the pinned Playwright Chromium explicitly
+While fixing R5 it turned out the design step ran whatever `PUPPETEER_EXECUTABLE_PATH`
+the environment set (here a wrapper around the same Chromium adding `--no-sandbox`).
+Design now sets `IMPECCABLE_BROWSER` to Playwright's pinned Chromium and, only when
+running as root, `PUPPETEER_DANGEROUS_NO_SANDBOX=true` (same as Playwright's default and
+lighthouserc's flags); Lighthouse sets `CHROME_PATH` to the same binary.
+
+## D-18 · 2026-12-02 · Merge protection stays open; activation is the owner's step
+R6: the agent changed no GitHub settings. `docs/github-settings.md` marks merge
+protection as OPEN and describes how to verify and activate the required checks for the
+combined (stacked) change against `main`.

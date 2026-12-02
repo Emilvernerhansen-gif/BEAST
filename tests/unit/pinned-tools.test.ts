@@ -1,4 +1,13 @@
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,5 +137,25 @@ describe("fixture server", () => {
 
   it("rejects when the server is not ready in time", async () => {
     await expect(startFixtureServer(real, 0, 1)).rejects.toThrow(/not ready within 1 ms/);
+  });
+});
+
+describe("pinned digests are validated before any execution", () => {
+  it("rejects missing, empty and malformed digests without running the binary", async () => {
+    const { pinnedDigestErrors } = await import("../../scripts/lib/pinned-tools.ts");
+    expect(pinnedDigestErrors("gitleaks", "linux_x64", undefined)).toEqual([
+      "no pinned checksum for gitleaks on linux_x64",
+    ]);
+    expect(pinnedDigestErrors("gitleaks", "linux_x64", "")).toEqual(["no pinned checksum for gitleaks on linux_x64"]);
+    expect(pinnedDigestErrors("gitleaks", "linux_x64", "ABC")[0]).toMatch(/is not a SHA-256/);
+    expect(pinnedDigestErrors("gitleaks", "linux_x64", "a".repeat(64))).toEqual([]);
+    for (const bad of ["", "zz"]) {
+      const marker = join(mkdtempSync(join(tmpdir(), "beast-marker-")), "ran");
+      const dir = root(`#!/bin/sh\necho ran > "${marker}"\necho 8.30.1\n`, (l) => {
+        l.gitleaks.binarySha256[platformKey() as string] = bad;
+      });
+      expect(verifyTool(dir, "gitleaks").ok).toBe(false);
+      expect(existsSync(marker)).toBe(false);
+    }
   });
 });

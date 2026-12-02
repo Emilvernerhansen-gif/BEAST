@@ -24,7 +24,7 @@ Every applicable requirement is in exactly one of three states:
 | 3.4.6 | CSP `frame-ancestors` | e2e header test |
 | 3.4.8 | COOP `same-origin` on documents | e2e header test |
 | 4.1.1 | Content-Type with charset matches content | e2e + unit tests |
-| 13.3.1 | Secrets are not in source | Gitleaks on history, Git index and working tree (`secrets` step); regression test with a secret only in the index |
+| 13.3.1 | Secrets are not in source | Gitleaks on history, the raw staged blobs of the Git index and the working tree (`secrets` step); regression tests with a marker only in the index, including behind a checkout filter |
 | 13.4.1 | No source-control metadata exposed | server refuses dotfiles; e2e test on `/.git/config` |
 | 13.4.3 | No directory listings | unit test (`/dir` → 404) |
 | 13.4.4 | No TRACE | e2e test (TRACE → 405) |

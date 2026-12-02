@@ -5,6 +5,9 @@ import { repoRoot } from "./lib/paths.ts";
 import { startFixtureServer } from "./lib/serve-fixture.ts";
 
 const root = repoRoot();
+// Audit in the pinned Playwright Chromium, not whatever CHROME_PATH the environment sets.
+const { chromium } = await import("@playwright/test");
+process.env.CHROME_PATH = chromium.executablePath();
 let server: Awaited<ReturnType<typeof startFixtureServer>>;
 try {
   server = await startFixtureServer(root, Number(process.env.LIGHTHOUSE_PORT ?? 0));

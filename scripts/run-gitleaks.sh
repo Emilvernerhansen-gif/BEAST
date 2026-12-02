@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Secret scan of every snapshot that can reach a commit:
 #   1) the full git history,
-#   2) the Git index (exactly what the next commit will contain),
+#   2) the Git index: the raw staged blobs (exactly what the next commit will contain),
+#      read with git cat-file, so checkout/smudge filters cannot hide content,
 #   3) the working tree (staged and unstaged files, untracked files).
 # Only the pinned, checksum-verified gitleaks binary is run (scripts/tool.ts).
 set -euo pipefail
@@ -15,10 +16,10 @@ common=(--no-banner --redact --config .gitleaks.toml --report-format sarif)
 echo "gitleaks: history"
 gl git "${common[@]}" --report-path reports/gate/gitleaks-history.sarif .
 
-echo "gitleaks: index"
+echo "gitleaks: index (raw staged blobs, no checkout filters)"
 index="$(mktemp -d)"
 trap 'rm -rf "$index"' EXIT
-git checkout-index --all --prefix="$index/"
+node scripts/export-index.ts "$index"
 gl dir "${common[@]}" --report-path reports/gate/gitleaks-index.sarif "$index"
 
 echo "gitleaks: working tree"

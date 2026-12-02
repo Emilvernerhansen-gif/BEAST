@@ -185,3 +185,44 @@ describe("buildScorecard", () => {
     expect(r.markdown).toContain("No qualitative criteria, by decision of Owner");
   });
 });
+
+describe("release policy: mandatory qualitative criteria", () => {
+  const REQ: ReleasePolicy = {
+    requiredSteps: ["unit"],
+    requiredCriteria: [{ id: "Q1", dimension: "design", criterion: "Looks considered" }],
+  };
+  const b = (raw: unknown) => buildScorecard(raw, gate("passed"), KNOWN, REQ);
+
+  it("is eligible when the mandatory criteria are present unchanged and assessed", () => {
+    expect(b(input([q()])).releaseEligible).toBe(true);
+  });
+  it("is not eligible, even with PASS evidence, when the criteria are replaced, reworded or waived", () => {
+    const replaced = b(input([q({ id: "QX" })]));
+    expect(replaced.releaseEligible).toBe(false);
+    expect(replaced.inputErrors).toContain("mandatory criterion Q1 (release policy) is missing");
+    expect(b(input([q({ criterion: "Fine" })])).inputErrors).toContain(
+      "mandatory criterion Q1 is altered; the release policy fixes its dimension and wording",
+    );
+    expect(b(input([q({ dimension: "product" })])).releaseEligible).toBe(false);
+    const waived = b(input([], { noQualitativeCriteria: { approvedBy: "x", date: "2026-12-02", reason: "r" } }));
+    expect(waived.inputErrors).toContain(
+      "noQualitativeCriteria is not allowed: the release policy defines mandatory criteria",
+    );
+  });
+  it("selects policies by approved profile only", async () => {
+    const { policyFor, RELEASE_POLICIES } = await import("../../scripts/lib/release-policy.ts");
+    expect(policyFor("foundation").errors).toEqual([]);
+    expect(RELEASE_POLICIES.foundation?.requiredCriteria?.map((c) => c.id)).toEqual(["Q-PROD-1", "Q-ENG-1", "Q-OPS-1"]);
+    const unknown = policyFor("card");
+    expect(unknown.errors[0]).toMatch(/no approved release policy for product profile "card"/);
+    expect(policyFor("toString").errors).toHaveLength(1);
+    expect(buildScorecard(input([q()]), gate("passed"), KNOWN, POLICY, unknown.errors).releaseEligible).toBe(false);
+  });
+  it("the repository's foundation scorecard satisfies its policy", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { policyFor } = await import("../../scripts/lib/release-policy.ts");
+    const { GATE_IDS } = await import("../../scripts/lib/evidence.ts");
+    const raw = JSON.parse(readFileSync("scorecards/foundation.json", "utf8"));
+    expect(validateScorecardInput(raw, GATE_IDS, policyFor("foundation").policy)).toEqual([]);
+  });
+});

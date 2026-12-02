@@ -37,4 +37,18 @@ Black-box regression tests: `tests/regression/p1-reproductions.test.ts` (runs ag
 | AC-SEC-2 | The secret scan covers the Git index | automated: `regression` (P1-5) | verified (see PR) |
 | AC-GATE-4 | Browser steps test their own server process and fail on bind/startup failure | automated: `regression` (P1-6), unit fixture-server tests | verified (see PR) |
 | AC-TP-3 | Only the pinned, checksum-verified gitleaks and engine binaries run | automated: `regression` (P1-7), unit pinned-tools tests | verified (see PR) |
-| AC-CI-2 | Merge and release controls are explicit and consistent with CI job names | automated: `regression` (P1-8); inspection: `docs/github-settings.md` | implemented; **not active** until the owner applies the ruleset |
+| AC-CI-2 | Merge and release controls are explicit and consistent with CI job names | automated: `regression` (P1-8); inspection: `docs/github-settings.md` | implemented; **OPEN — not active** until the owner applies the ruleset |
+
+## Fixes for the re-check of PR #2 (open findings at `3794c85`)
+
+Regression tests: `tests/regression/pr2-recheck.test.ts` (runs against `3794c85` unchanged
+to show the failure). Before/after outputs are in the hand-off for `beast-pr2-recheck-fixes`.
+
+| ID | Criterion | Method | Status |
+| --- | --- | --- | --- |
+| AC-EVID-5 | Completed runs are immutable; a reused run id never yields PASS; an older run cannot record or publish after a newer one started | automated: `regression` (R1), unit `immutability` | verified (see hand-off) |
+| AC-EVID-6 | The foundation's mandatory qualitative criteria are fixed by the release policy; replaced or reworded criteria are rejected | automated: `regression` (R2), unit `release policy` | verified (see hand-off) |
+| AC-SEC-3 | The secret scan reads the raw staged blobs, unaffected by checkout filters | automated: `regression` (R3), unit `exportIndex` | verified (see hand-off) |
+| AC-TP-4 | A binary with a missing, empty or malformed pinned checksum is never executed, not even for the version probe | automated: `regression` (R4), unit `pinned digests` | verified (see hand-off) |
+| AC-GATE-5 | The design step's server is stopped on every exit path, including a browser failure | automated: `regression` (R5) | verified (see hand-off) |
+| AC-CI-3 | The owner can verify and activate the required checks for the combined change; merge protection is marked open until active | inspection: `docs/github-settings.md` | documented; **merge protection OPEN** |

@@ -53,3 +53,18 @@ not nested links, and an "unchanged afterwards" assertion was masked because the
 fault run fails on purpose. The helper now copies file by file following links, and the
 test asserts *before* tampering that the copy's tools are real files inside the copy.
 Recovery: `node scripts/tool.ts install gitleaks`.
+
+## L-10 · 2026-12-02 · `git checkout-index` is not the index
+It applies smudge/eol/ident conversion; a checkout filter could hide a secret from a scan
+of the exported files. The raw staged content is `git cat-file blob <sha>` per
+`git ls-files --stage` entry.
+
+## L-11 · 2026-12-02 · `process.exit` skips `finally` and orphans child processes
+The design step called `process.exit` inside its try block, so a browser failure left
+the fixture server running. Errors are now thrown, servers are stopped in `finally`, and
+the fixture helper also kills the child on `exit`, SIGINT and SIGTERM.
+
+## L-12 · 2026-12-02 · The cloud environment chooses a browser for you
+`PUPPETEER_EXECUTABLE_PATH` and `CHROME_PATH` point at `/usr/bin/google-chrome`, a wrapper
+that adds `--no-sandbox` for root around `/opt/pw-browsers/chromium`. Tools that honour
+those variables silently use it; gate steps now name their browser explicitly.

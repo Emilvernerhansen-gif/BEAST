@@ -38,12 +38,21 @@ export interface ScorecardInput {
   noQualitativeCriteria?: NoQualitativeApproval;
 }
 
+/** A qualitative criterion the release policy makes mandatory, with its exact wording. */
+export interface RequiredCriterion {
+  id: string;
+  dimension: (typeof DIMENSIONS)[number];
+  criterion: string;
+}
+
 /**
- * Release policy, defined in code and reviewed via CODEOWNERS, independent of any
- * scorecard file: a release needs the complete gate.
+ * Release policy of an approved product profile, defined in code (scripts/lib/release-policy.ts)
+ * and reviewed via CODEOWNERS, independent of any scorecard file.
  */
 export interface ReleasePolicy {
   requiredSteps: readonly string[];
+  /** Criteria a scorecard must contain unchanged (id, dimension and wording); scores come from the file. */
+  requiredCriteria?: readonly RequiredCriterion[];
 }
 
 export interface ScorecardReport {
@@ -102,7 +111,19 @@ export function validateScorecardInput(value: unknown, known: readonly string[],
   }
   if (!Array.isArray(value.qualitative)) errors.push("qualitative must be a list");
   else {
-    if (value.qualitative.length === 0) {
+    const required = policy.requiredCriteria ?? [];
+    for (const r of required) {
+      const hit = value.qualitative.find((q) => isObject(q) && q.id === r.id);
+      if (!isObject(hit)) {
+        errors.push(`mandatory criterion ${r.id} (release policy) is missing`);
+      } else if (hit.dimension !== r.dimension || hit.criterion !== r.criterion) {
+        errors.push(`mandatory criterion ${r.id} is altered; the release policy fixes its dimension and wording`);
+      }
+    }
+    if (required.length > 0 && value.noQualitativeCriteria !== undefined) {
+      errors.push("noQualitativeCriteria is not allowed: the release policy defines mandatory criteria");
+    }
+    if (value.qualitative.length === 0 && required.length === 0) {
       const a = value.noQualitativeCriteria;
       if (
         !isObject(a) ||
@@ -142,8 +163,9 @@ export function buildScorecard(
   gate: GateEvidence,
   known: readonly string[],
   policy: ReleasePolicy,
+  policyErrors: readonly string[] = [],
 ): ScorecardReport {
-  const inputErrors = validateScorecardInput(raw, known, policy);
+  const inputErrors = [...policyErrors, ...validateScorecardInput(raw, known, policy)];
   const input = (isObject(raw) ? raw : {}) as Partial<ScorecardInput>;
   const required = Array.isArray(input.requiredSteps) ? input.requiredSteps.map(String) : [];
   const qualitative = Array.isArray(input.qualitative)

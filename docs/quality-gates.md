@@ -12,9 +12,9 @@ judgement is part of the gate.
 | `typecheck` | TypeScript 7.0.2 strict | Type error |
 | `unit` | Vitest 5.1.0 + V8 coverage | Failing test or coverage below thresholds in `vitest.config.ts` (lines/functions/statements 85 %, branches 75 %) |
 | `regression` | Vitest, `tests/regression/` | A black-box regression test fails. These drive the real CLIs in isolated git copies and keep the reproduced review findings fixed |
-| `secrets` | Gitleaks 8.30.1 (`scripts/run-gitleaks.sh`) | A secret in the git history, the **Git index** (what the next commit contains) or the working tree |
+| `secrets` | Gitleaks 8.30.1 (`scripts/run-gitleaks.sh`) | A secret in the git history, the **raw staged blobs of the Git index** (read with `git cat-file`, so checkout filters cannot hide content; `scripts/lib/index-export.ts`) or the working tree |
 | `audit` | `npm audit --audit-level=high` | Known high/critical advisory in dependencies |
-| `design` | Impeccable detector, engine 0.1.24 (`scripts/run-design-check.ts`) | Any anti-pattern finding in the source of `web/public` or in the page rendered by the step's **own** server process at 1280×800 and 390×844 |
+| `design` | Impeccable detector, engine 0.1.24 (`scripts/run-design-check.ts`) | Any anti-pattern finding in the source of `web/public` or in the page rendered by the step's **own** server process at 1280×800 and 390×844, in the pinned Playwright Chromium. The server is stopped on every exit path, including browser failures |
 | `e2e` | Playwright 1.63.0 + axe-core 4.14.0 | Behaviour test fails, any WCAG 2.0/2.1/2.2 A/AA axe violation, missing ASVS headers, console errors, on desktop and mobile viewports |
 | `lighthouse` | Lighthouse CI 0.16.1 (`scripts/run-lighthouse.ts`) | Median of 3 runs below: performance 0.9, accessibility 0.95, best practices 0.95, SEO 0.9, audited on the step's own server process |
 
@@ -34,6 +34,18 @@ status and exit code (`passed` ⇔ exit 0). Anything else is **INVALID evidence*
 A new run first removes the published snapshot; the new snapshot is written atomically
 (temporary file + rename) only when the run is complete. An interrupted run therefore
 leaves no report to inherit.
+
+Runs are **immutable** (`scripts/lib/run-store.ts`):
+
+- A run id is used once. `gate.ts` and `gate.ts --only …` always start a new run;
+  reusing an existing id (for example of a completed run) is refused with exit 3.
+- Finalizing seals a run: no further step can be recorded and it cannot be finalized again.
+- Each step is recorded at most once per run.
+- `reports/gate/current-run` names the most recently started run. Starting a run makes
+  every older run **superseded**: it can no longer record steps or publish a report.
+- Starting a run, recording a step and sealing/publishing happen under an exclusive
+  lock file (`reports/gate/.lock`), so the "is this run current?" check and the write
+  cannot interleave with another gate process.
 
 ## Exit status contract
 

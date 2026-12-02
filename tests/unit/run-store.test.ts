@@ -8,13 +8,17 @@ import type { StepResult } from "../../scripts/lib/results.ts";
 import {
   assembleRun,
   beginOrJoinRun,
+  currentRun,
   invalidateSnapshot,
-  publishSnapshot,
+  isSealed,
   readSnapshot,
   recordStep,
   runDir,
+  sealAndPublish,
   snapshotPath,
+  stepBlockers,
   summaryPath,
+  withLock,
 } from "../../scripts/lib/run-store.ts";
 
 const ENV = { node: "v22", platform: "linux-x64", ci: false };
@@ -108,7 +112,7 @@ describe("run store", () => {
     beginOrJoinRun(dir, "r1", inputs, ENV);
     const { run } = assembleRun(dir, "r1", ORDER);
     if (!run) throw new Error("no run");
-    publishSnapshot(dir, run, "# summary\n");
+    expect(sealAndPublish(dir, run, "# summary\n")).toEqual([]);
     expect(JSON.parse(readFileSync(snapshotPath(dir), "utf8")).identity.runId).toBe("r1");
     expect(existsSync(join(runDir(dir, "r1"), "results.json"))).toBe(true);
     expect(readSnapshot(dir).errors).toEqual([]);
@@ -129,9 +133,68 @@ describe("loadCurrentEvidence", () => {
     beginOrJoinRun(dir, "r1", currentInputs(dir), ENV);
     const { run } = assembleRun(dir, "r1", ORDER);
     if (!run) throw new Error("no run");
-    publishSnapshot(dir, run, "s");
+    expect(sealAndPublish(dir, run, "s")).toEqual([]);
     expect(loadCurrentEvidence(dir).errors).toEqual([]);
     writeFileSync(join(dir, "a.txt"), "changed\n");
     expect(loadCurrentEvidence(dir).errors[0]).toMatch(/^stale: report was produced from different inputs/);
+  });
+});
+
+describe("immutability", () => {
+  const begin = (dir: string, id: string, join = true) => beginOrJoinRun(dir, id, currentInputs(dir), ENV, join);
+
+  it("a new run becomes current; a gate run never reuses an id", () => {
+    const dir = repo();
+    expect(begin(dir, "a").errors).toEqual([]);
+    expect(currentRun(dir)).toBe("a");
+    expect(begin(dir, "a", false).errors).toEqual(["run id a is already used; a gate run always starts a new run"]);
+  });
+
+  it("records each step once and seals the run on publish", () => {
+    const dir = repo();
+    const { meta } = begin(dir, "a");
+    expect(recordStep(dir, meta.identity, ok("skills"))).toEqual([]);
+    expect(recordStep(dir, meta.identity, ok("skills"))).toEqual([
+      "step skills is already recorded in run a; start a new run",
+    ]);
+    expect(stepBlockers(dir, "a", "skills")).toEqual(["step skills is already recorded in run a; start a new run"]);
+    const { run } = assembleRun(dir, "a", ORDER);
+    if (!run) throw new Error("no run");
+    expect(sealAndPublish(dir, run, "s")).toEqual([]);
+    expect(isSealed(dir, "a")).toBe(true);
+    expect(recordStep(dir, meta.identity, ok("lint"))).toEqual(["run a is finalized and immutable"]);
+    expect(sealAndPublish(dir, run, "s")).toEqual(["run a is finalized and immutable"]);
+    expect(begin(dir, "a").errors).toContain("run a is finalized and immutable");
+  });
+
+  it("a superseded run can neither record nor publish, and the newer snapshot survives", () => {
+    const dir = repo();
+    const old = begin(dir, "old").meta;
+    const { run: oldRun } = assembleRun(dir, "old", ORDER);
+    const fresh = begin(dir, "new").meta;
+    expect(recordStep(dir, old.identity, ok("skills"))).toEqual(["run old was superseded by run new"]);
+    expect(stepBlockers(dir, "old", "lint")).toEqual(["run old was superseded by run new"]);
+    const { run: newRun } = assembleRun(dir, "new", ORDER);
+    if (!oldRun || !newRun) throw new Error("no run");
+    expect(sealAndPublish(dir, newRun, "new")).toEqual([]);
+    expect(sealAndPublish(dir, oldRun, "old")).toEqual(["run old was superseded by run new"]);
+    expect(JSON.parse(readFileSync(snapshotPath(dir), "utf8")).identity.runId).toBe("new");
+    expect(begin(dir, "old").errors).toContain("run old was superseded by run new");
+    expect(fresh.identity.runId).toBe("new");
+  });
+
+  it("serialises writers with an exclusive lock and breaks stale locks", () => {
+    const dir = repo();
+    mkdirSync(join(dir, "reports", "gate"), { recursive: true });
+    const order: string[] = [];
+    withLock(dir, () => {
+      order.push("outer");
+      expect(() => withLock(dir, () => order.push("inner"), 30_000, 50)).toThrow(/timed out waiting/);
+    });
+    expect(withLock(dir, () => 42)).toBe(42);
+    writeFileSync(join(dir, "reports", "gate", ".lock"), "");
+    expect(withLock(dir, () => "broken stale lock", 0)).toBe("broken stale lock");
+    expect(order).toEqual(["outer"]);
+    expect(currentRun(repo())).toBeNull();
   });
 });

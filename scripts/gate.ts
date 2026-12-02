@@ -31,10 +31,11 @@ import {
 import {
   assembleRun,
   beginOrJoinRun,
-  invalidateSnapshot,
-  publishSnapshot,
+  isSealed,
   recordStep,
   runDir,
+  sealAndPublish,
+  stepBlockers,
 } from "./lib/run-store.ts";
 
 const root = repoRoot();
@@ -125,13 +126,15 @@ function gitAvailable(): boolean {
 
 /** Assembles, validates against the current inputs, publishes and exits by verdict. */
 function finalizeAndExit(runId: string, invalidReason?: string): never {
+  if (isSealed(root, runId)) invalid([`run ${runId} is finalized and immutable; start a new run`]);
   const { run, errors } = assembleRun(root, runId, ORDER);
   if (!run || errors.length) invalid(errors);
   if (invalidReason) run.invalidReason = invalidReason;
   const inputs = currentInputs(root);
   const checked = validateRun(run, ORDER, { ...inputs, runId });
   const summary = checked.errors.length ? renderInvalid(checked.errors) : renderSummary(run, ORDER);
-  publishSnapshot(root, run, summary);
+  const blocked = sealAndPublish(root, run, summary);
+  if (blocked.length) invalid([...blocked, "nothing was published"]);
   console.log(`\n${summary}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   if (checked.errors.length) process.exit(EXIT.INVALID);
@@ -188,14 +191,16 @@ async function main(): Promise<void> {
     const step = GATE_STEPS.find((s) => s.id === stepId);
     if (!step) usage(`unknown step ${JSON.stringify(stepId)}; known: ${ORDER.join(", ")}`);
     const before = currentInputs(root);
-    const { meta, errors } = beginOrJoinRun(root, runOpt, before, environment);
+    const { meta, errors } = beginOrJoinRun(root, runOpt, before, environment, true);
     if (errors.length) invalid(errors);
-    invalidateSnapshot(root);
+    const blockers = stepBlockers(root, runOpt, step.id);
+    if (blockers.length) invalid(blockers);
     const result = await execStep(step, runOpt);
     const after = currentInputs(root);
     const changed = identityMismatch(before, after);
     if (changed.length) invalid([`inputs changed while ${step.id} ran; result not recorded: ${changed.join("; ")}`]);
-    recordStep(root, meta.identity, result);
+    const refused = recordStep(root, meta.identity, result);
+    if (refused.length) invalid([...refused, `result of ${step.id} not recorded`]);
     console.log(
       `STEP ${step.id}: ${result.status.toUpperCase()} (step result for run ${runOpt}; not a gate verdict — use finalize)`,
     );
@@ -212,14 +217,18 @@ async function main(): Promise<void> {
   }
   const runId = runOpt ?? newRunId();
   const before = currentInputs(root);
-  const { meta, errors } = beginOrJoinRun(root, runId, before, environment);
+  // A gate run always starts a NEW run: reusing an id (e.g. of a completed run) is refused.
+  const { meta, errors } = beginOrJoinRun(root, runId, before, environment, false);
   if (errors.length) invalid(errors);
   const identity: RunIdentity = meta.identity;
-  invalidateSnapshot(root);
-  for (const step of steps) recordStep(root, identity, await execStep(step, runId));
+  const record = (result: StepResult): void => {
+    const refused = recordStep(root, identity, result);
+    if (refused.length) invalid([...refused, "run stopped"]);
+  };
+  for (const step of steps) record(await execStep(step, runId));
   for (const id of skip) {
     const s = GATE_STEPS.find((x) => x.id === id) as GateStep;
-    recordStep(root, identity, {
+    record({
       id,
       title: s.title,
       status: "skipped",

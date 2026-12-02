@@ -25,8 +25,23 @@ export function startFixtureServer(root: string, port = 0, timeoutMs = 15_000): 
   });
   let out = "";
   let exited = false;
+  // Last line of defence: whatever path ends this process (process.exit, an uncaught
+  // error, SIGINT/SIGTERM), the fixture server goes with it.
+  const killOnExit = (): void => {
+    if (!exited) child.kill("SIGKILL");
+  };
+  const onSignal = (sig: NodeJS.Signals): void => {
+    killOnExit();
+    process.exit(sig === "SIGINT" ? 130 : 143);
+  };
+  process.on("exit", killOnExit);
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   child.on("exit", () => {
     exited = true;
+    process.off("exit", killOnExit);
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   });
   const stop = (): Promise<void> =>
     new Promise((resolve) => {

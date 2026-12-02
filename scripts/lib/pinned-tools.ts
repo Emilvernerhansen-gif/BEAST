@@ -93,12 +93,26 @@ export interface Verification {
   version?: string;
 }
 
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** A pinned digest must exist and be a well-formed SHA-256; anything else is refused. */
+export function pinnedDigestErrors(name: ToolName, plat: Platform, expected: string | undefined): string[] {
+  if (expected === undefined || expected === "") return [`no pinned checksum for ${name} on ${plat}`];
+  if (!SHA256_RE.test(expected))
+    return [`pinned checksum for ${name} on ${plat} is not a SHA-256: ${JSON.stringify(expected)}`];
+  return [];
+}
+
+/**
+ * Verifies tools/bin/<name>. All static checks (overrides, lock consistency, a valid pinned
+ * checksum, a regular file whose SHA-256 matches) must pass BEFORE the binary is executed
+ * at all; only then is the version probe run.
+ */
 export function verifyTool(root: string, name: ToolName, env: NodeJS.ProcessEnv = process.env): Verification {
   const path = toolPath(root, name);
   const errors: string[] = [];
   const lock = readLock(root);
   const plat = platformKey();
-  const version = pinnedVersion(lock, name);
   for (const v of OVERRIDE_VARS[name]) {
     if (env[v]) errors.push(`${v} is set (developer override): not allowed for gate evidence; unset it`);
   }
@@ -106,20 +120,16 @@ export function verifyTool(root: string, name: ToolName, env: NodeJS.ProcessEnv 
   if (!plat)
     return { ok: false, path, errors: [...errors, `unsupported platform ${process.platform}-${process.arch}`] };
   const expected = expectedBinarySha(lock, name, plat);
-  if (!expected) errors.push(`no pinned checksum for ${name} on ${plat}`);
-  if (!existsSync(path))
-    return { ok: false, path, errors: [...errors, `${name} is not installed at tools/bin/${name}`] };
-  const st = lstatSync(path);
-  if (!st.isFile()) return { ok: false, path, errors: [...errors, `tools/bin/${name} is not a regular file`] };
-  const actual = sha256File(path);
-  if (expected && actual !== expected) {
-    return {
-      ok: false,
-      path,
-      errors: [...errors, `tools/bin/${name} sha256 ${actual} does not match pinned ${expected}`],
-    };
+  errors.push(...pinnedDigestErrors(name, plat, expected));
+  if (!existsSync(path)) errors.push(`${name} is not installed at tools/bin/${name}`);
+  else if (!lstatSync(path).isFile()) errors.push(`tools/bin/${name} is not a regular file`);
+  else if (expected && SHA256_RE.test(expected)) {
+    const actual = sha256File(path);
+    if (actual !== expected) errors.push(`tools/bin/${name} sha256 ${actual} does not match pinned ${expected}`);
   }
-  const probe = versionProbe(name, version);
+  // Never execute anything that has not passed every check above.
+  if (errors.length) return { ok: false, path, errors };
+  const probe = versionProbe(name, pinnedVersion(lock, name));
   const r = spawnSync(path, probe.args, { encoding: "utf8", env: sanitizedEnv(root, name, env), timeout: 30_000 });
   const out = `${r.stdout ?? ""}`.trim();
   if (r.status !== 0 || out !== probe.expect)
@@ -138,7 +148,11 @@ export function installTool(root: string, name: ToolName): void {
   const plat = platformKey();
   if (!plat) throw new Error(`unsupported platform ${process.platform}-${process.arch}`);
   const expected = expectedBinarySha(lock, name, plat);
-  if (!expected) throw new Error(`no pinned checksum for ${name} on ${plat}`);
+  const digestErrors = [
+    ...pinnedDigestErrors(name, plat, expected),
+    ...(name === "gitleaks" ? pinnedDigestErrors(name, plat, lock.gitleaks.sha256[plat]) : []),
+  ];
+  if (digestErrors.length) throw new Error(digestErrors.join("; "));
   const work = mkdtempSync(join(tmpdir(), `beast-${name}-`));
   try {
     const bin = join(work, name);
